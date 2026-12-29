@@ -1,0 +1,88 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "K2XPC",
+  "repo": "dodoflump/K2XPC",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Killzone 2 disc copied to your PC: the folder that holds PS3_GAME, or a decrypted .iso.",
+      "help": "Europe (BCES00081), USA (BCUS98116) or Asia (BCAS20066). K2XPC only reads your files.",
+      "formats": [{ "type": "folder" }, { "type": "file", "extensions": ["iso"] }],
+      "check": { "ids": ["BCES00081", "BCUS98116", "BCAS20066"] }
+    },
+    {
+      "id": "update",
+      "label": "Your extracted updates: one folder that holds update 1.29 and update 1.28's data.",
+      "help": "Update 1.29 needs its EBOOT decrypted and saved as USRDIR/EBOOT.elf. Update 1.28 brings added_data_ps3.psarc and patch_data_ps3. Both in one folder, or each in a folder of its own inside the one you choose.",
+      "role": "update",
+      "formats": [{ "type": "folder" }]
+    },
+    {
+      "id": "dlc1",
+      "label": "Map pack 1, decrypted (dlc_1_data_ps3.psarc).",
+      "help": "Optional. Its maps appear in Skirmish. You can add it later.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["psarc", "edat"] }]
+    },
+    {
+      "id": "dlc2",
+      "label": "Map pack 2, decrypted (dlc_2_data_ps3.psarc).",
+      "help": "Optional. Its maps appear in Skirmish. You can add it later.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["psarc", "edat"] }]
+    },
+    {
+      "id": "dlc3",
+      "label": "Map pack 3, decrypted (dlc_3_data_ps3.psarc).",
+      "help": "Optional. Its maps appear in Skirmish. You can add it later.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["psarc", "edat"] }]
+    }
+  ],
+  "prepare": {
+    "program": ["K2XPC.exe", "K2XPC-x86_64.AppImage"],
+    "args": ["--prepare", "--game={input:game}", "--update={input:update}", "--dlc1={input:dlc1}", "--dlc2={input:dlc2}", "--dlc3={input:dlc3}"],
+    "label": "Building the game code and preparing the shaders",
+    "done": ["{data}/k2xpc-prepared.txt", "{install}/game/k2xpc_game.stamp"]
+  },
+  "start": {
+    "program": ["K2XPC.exe", "K2XPC-x86_64.AppImage"],
+    "args": ["--play", "--game={input:game}", "--update={input:update}", "--dlc1={input:dlc1}", "--dlc2={input:dlc2}", "--dlc3={input:dlc3}"],
+    "opens": "game"
+  },
+  "saves": [
+    "{install}/userdata/dev_hdd0/home/00000001/savedata",
+    "{install}/userdata/dev_hdd0/home/00000001/trophy"
+  ],
+  "folders": {
+    "logs": [{ "path": "{install}/userdata" }],
+    "bugs": [{ "path": "{install}/userdata/bug_reports" }]
+  },
+  "actions": [
+    { "id": "bugs", "label": "Open Bug Reports Folder", "help": "What F9 saves in the game: a picture and a recording of the frame.", "open": "bugs" }
+  ],
+  "exit_codes": {
+    "20": "K2XPC couldn't find Killzone 2 in the folder you picked, or it's another game. Pick the folder that holds PS3_GAME.",
+    "21": "K2XPC can't open your .iso. It has to be a decrypted, complete Killzone 2 disc.",
+    "22": "Your game's data_ps3.psarc is missing, damaged or the wrong file. Copy it again from your disc.",
+    "23": "K2XPC couldn't find update 1.29 in the folder you picked.",
+    "24": "Update 1.29's USRDIR/EBOOT.elf is missing, still encrypted or from another version.",
+    "25": "Update 1.28's data (added_data_ps3.psarc and patch_data_ps3) is missing. Pick a folder that holds both updates.",
+    "27": "The game has to be set up again: K2XPC or your files changed since the last time.",
+    "31": "K2XPC couldn't put the two updates together. Check that there is free space, then try again."
+  },
+  "system": {
+    "windows": { "version": "10" },
+    "minimum": {
+      "os": "Windows 10 or 11 (64-bit), Steam Deck or 64-bit Linux",
+      "cpu": "Intel Core 4th generation or AMD Ryzen, with AVX2",
+      "cpu_features": ["avx2"],
+      "gpu": "A graphics card with Vulkan",
+      "storage": "About 300 MB plus your game files"
+    }
+  }
+}
