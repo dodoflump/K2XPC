@@ -229,3 +229,24 @@ The skip-launcher start does not ask GitHub. Tests: `tools/bench/updatetest.sh`;
 A small program next to K2XPC.exe (`runtime/skip/skip_launcher.cpp`, target `k2xpc_skip`) that starts `K2XPC.exe --play` and waits for it. With
 `--play` K2XPC makes the launcher's checks without a window (`launcher_run(true)`); when the copy is ready the game starts at once, otherwise
 the launcher opens and shows what is missing or what is still to do (a build, the shaders). For a shortcut on the desktop or in another launcher.
+
+## Started by another launcher
+
+A launcher that has its own setup screen gives K2XPC the player's files on the command line. `recomplauncher.json` describes this for
+RecompLauncher (https://github.com/elripalda/RecompLauncher, `docs/DEVELOPERS.md`). There are two: the one in the root of the repository goes into the Windows package,
+`linux/recomplauncher.json` into the AppImage under the same name. They differ in where the saves, logs and built game are, and in the .iso, which only Windows opens. Change both together.
+Without these options K2XPC starts as ever. The code is `launcher_options` (`main.cpp`), `launcher_prepare.inc` and `find_given` (`launcher_data.inc`):
+
+    --game=PATH      the disc's folder (the one holding PS3_GAME) or, on Windows, a decrypted .iso
+    --update=FOLDER  update 1.29 with 1.28's data, or a folder holding both
+    --dlc1=FILE      a map pack, also --dlc2 and --dlc3. The file's name (dlc_2_..) tells which pack it is, else the option does; the same pack twice counts once
+    --prepare        builds the game code and prepares the shaders without a window, then ends. When both are current it ends at once
+    --play           starts the game, as K2XPC Skip Launcher.exe does; --game and --update without --prepare mean this too
+
+The named files replace the DATA FOLDER for that start and go through the same checks; nothing about them is kept in `k2xpc.cfg`. With named files, or with
+`RECOMPLAUNCHER=1` in the environment, `--play` never opens the launcher's page: it logs what is missing and ends with a code of its own (`Ends` in
+`launcher_prepare.inc`). `--prepare` writes a line `progress 0.42 text` at each step, `wrong-input game why` when a file is wrong (`game`, `update`, `dlc1`..), and last why it stopped.
+It can be ended at any time: `game/prepare.unfinished` stays until it is done, and the next one starts again. Without a graphics card with Vulkan the shaders cannot be prepared, so it ends with code 29.
+
+With `RECOMPLAUNCHER=1` K2XPC does not look for updates and has no update button. `RECOMPLAUNCHER_DATA` names a folder for the player's data: on Linux it takes the place of
+`~/K2XPC`; on Windows only `k2xpc-prepared.txt`, which says that all is ready, goes there, and the rest stays in the install folder.

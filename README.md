@@ -1,5 +1,7 @@
 <p align="center"><img src="assets/title.svg" alt="K2XPC: Killzone 2 on PC" width="760"></p>
 
+<p align="center"><a href="https://recomplauncher.com/game/k2xpc"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a></p>
+
 **K2XPC runs Killzone 2 natively on Windows, Linux and the Steam Deck, built from your own copy of the game.** It is not an emulator: the game's original
 PS3 code (the main processor and all of its SPU programs) is translated into native x86-64 code on your PC, and its graphics run
 on a Vulkan renderer of our own. You get the original game, at the original engine's pace, at the frame rates and resolutions

@@ -21,6 +21,8 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -30,6 +32,7 @@ namespace {
 int _wcsicmp(const char* a, const wchar_t* b) { for (;; a++, b++) { const int x = tolower((unsigned char)*a), y = (int)towlower(*b); if (x != y) return x - y; if (!x) return 0; } }
 constexpr char SYSTEM[] = "K2XPC"; // what opens the .iso
 #include "../../runtime/src/launcher_data.inc"
+#include "../../runtime/src/launcher_prepare.inc"
 
 const bool game_mode = Ui::game_mode(); // Steam's Game Mode: no file manager to open a folder with
 std::string home() { const char* h = getenv("HOME"); return h ? h : "/"; }
@@ -71,7 +74,7 @@ bool browse(Ui& u, fs::path& chosen) {
 }
 
 // ---- updates (runtime/src/updater.h), as on Windows: the newest release is looked up when the page opens and with CHECK FOR UPDATES; downloading it is the player's decision. Only as an AppImage, which is what gets replaced
-Updater updater; std::thread update_thread; const bool can_update = getenv("APPIMAGE") != nullptr; std::string updated_to; // updated_to: just updated and started anew, to this version
+Updater updater; std::thread update_thread; const bool can_update = getenv("APPIMAGE") != nullptr && !by_recomplauncher(); std::string updated_to; // updated_to: just updated and started anew, to this version
 void look_for_update(bool asked = false) { if (const char* e = getenv("KZ_NO_UPDATE"); !can_update || (!asked && ((e && *e == '1') || !look_up)) || updater.busy()) return; updater.state = UpdateState::checking; if (update_thread.joinable()) update_thread.join(); update_thread = std::thread([] { updater.look(root); }); }
 void start_update() { if (updater.busy()) return; if (update_thread.joinable()) update_thread.join(); updater.cancel = false; updater.state = UpdateState::downloading; update_thread = std::thread([] { updater.install(root); }); }
 void restart_updated() { // the new AppImage in this process' place, so that Steam still sees the game it started. What is open here goes, and with it the old one's files
@@ -187,12 +190,15 @@ struct Page {
 };
 }
 
-LaunchChoice launcher_run(bool direct) {
+LaunchChoice launcher_run(bool direct, const LaunchGiven& g) {
+    given = g;
     root = game_install_root(); std::error_code ec; fs::create_directories(root, ec); config_file = root / "k2xpc.cfg"; load_folder(); data_folder = chosen_scan.empty() ? default_data_folder() : chosen_scan;
     if (const char* e = getenv("KZ_UPDATED")) { updated_to = e; unsetenv("KZ_UPDATED"); }
     if (direct) { // --play: the same checks without a page; when all is ready the game starts at once, else the page shows what is missing
-        ensure_data_folder(); check(); for (;;) { { std::lock_guard g(info_lock); if (info.status != Status::checking && info.status != Status::combining) { if (info.status == Status::ready) return ready_choice(); break; } } Sleep(10); }
+        if (!any_given()) ensure_data_folder(); check(); for (;;) { { std::lock_guard g(info_lock); if (info.status != Status::checking && info.status != Status::combining) { if (info.status == Status::ready) return ready_choice(); break; } } Sleep(10); }
+        if (any_given() || by_recomplauncher()) return not_ready(); // whoever named the files says what is missing
         kz_log("launcher: --play, but not ready: the setup screen shows why");
     }
     LaunchChoice out; bool updated = false; if (!sdl_window_thread([&] { Ui u("K2XPC", true); if (!u.ok()) return; Page p{ u, direct }; p.run(); out = p.choice; updated = p.updated; })) fprintf(stderr, "K2XPC: there is no display to open the setup screen on\n"); if (updated) { out = {}; restart_updated(); } return out;
 }
+int launcher_prepare(const LaunchGiven& g) { given = g; return prepare(); }
