@@ -9,7 +9,7 @@ cd "$(dirname "$0")/../.."; B=${1:-build/pkg}; O=${2:-build/package/K2XPC}
 ninja -C "$B" kz2 k2xpc_skip | grep -E "error|FAILED" && exit 1
 TC=build/toolchain; [ -x "$TC/llvm/bin/clang-cl.exe" ] && [ -x "$TC/python/python.exe" ] || { echo "build/toolchain is missing: run tools/package/get_toolchain.sh"; exit 1; }
 rm -rf "$O"; mkdir -p "$O/sdk/include/kz" "$O/sdk/game" "$O/sdk/lib" "$O/sdk/shaders" "$O/tools/spurecomp" "$O/tools/shaders" "$O/tools/psarc" "$O/tools/versions" "$O/toolchain/llvm/bin" "$O/toolchain/llvm/lib/clang" "$O/game"
-cp "$B/K2XPC.exe" "$B/K2XPC Skip Launcher.exe" "$O/"
+cp "$B/K2XPC.exe" "$B/K2XPC Skip Launcher.exe" "$O/"; cp recomplauncher.json "$O/" # docs/K2XPC.md, "Started by another launcher"
 D="$O/UPDATE AND GAME DATA HERE"; mkdir -p "$D"   # where the player puts the game; the launcher writes the same note when it is missing (kDataFolderNote in launcher.cpp)
 sed 's/$/\r/' > "$D/READ ME - WHAT GOES HERE.txt" <<'EOT'
 Put your own copy of Killzone 2 in this folder, in folders of any name:
