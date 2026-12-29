@@ -20,6 +20,9 @@ void pace_install(); // pacing.cpp
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#ifdef _WIN32
+#include <shellapi.h>
+#endif
 #include <cstdio>
 #include <cstring>
 #include <io.h>
@@ -51,6 +54,23 @@ static int build_game(int argc, char** argv) {
     t.join(); printf("\n"); if (b.stage != BuildStage::done) { printf("%s\n", b.message().c_str()); return 1; } return 0;
 }
 
+// --play, --prepare, --game=PATH, --update=FOLDER, --dlc1=FILE .. --dlc3=FILE (launcher.h). Only when the first argument is one of them: anything else is as before. --game without --prepare starts the game.
+static bool launcher_options(int argc, char** argv, LaunchGiven& g, std::string& wrong) {
+#ifdef _WIN32
+    int n = 0; wchar_t** const a = CommandLineToArgvW(GetCommandLineW(), &n); if (!a || n != argc) return true; // argv has lost the letters this PC's code page does not have
+#else
+    char** const a = argv;
+#endif
+    for (int i = 1; i < argc; i++) {
+        const std::string s = argv[i]; std::filesystem::path* to = nullptr; size_t k = 0;
+        for (const char* o : { "--game=", "--update=", "--dlc1=", "--dlc2=", "--dlc3=" }) if (s.starts_with(o)) { k = strlen(o); to = o[2] == 'g' ? &g.game : o[2] == 'u' ? &g.update : &g.dlc[o[5] - '0']; }
+        if (to) { std::filesystem::path p = std::filesystem::path(a[i] + k).lexically_normal(); if (!p.has_filename() && p.has_relative_path()) p = p.parent_path(); *to = p.empty() ? p : std::filesystem::absolute(p); }
+        else if (s == "--play") g.play = true; else if (s == "--prepare") g.prepare = true;
+        else if (i == 1) return true; else { wrong = "K2XPC does not know the option " + s; return false; }
+    }
+    if (!g.prepare && argc > 1) g.play = true; return true;
+}
+
 // --prepare-shaders GPU_DIR PROGRAMS.bin [THREADS]: compiles every pipeline listed in GPU_DIR/pipelines.bin into the driver's cache (game_build.cpp runs it)
 namespace rsx { extern bool programs_incomplete; int prepare_pipelines(const char* cache_dir, const char* programs, uint32_t threads, void (*progress)(uint32_t done, uint32_t total)); }
 static int prepare_shaders(char** argv) {
@@ -77,6 +97,7 @@ static int run(int argc, char** argv);
 int main(int argc, char** argv) { const int r = run(argc, argv); fflush(nullptr); _exit(r); }
 static int run(int argc, char** argv) {
 #endif
+    LaunchGiven given; std::string wrong; const bool options = launcher_options(argc, argv, given, wrong); // --play, --prepare and what goes with them (launcher.h)
 #ifdef _WIN32
     if (argc == 2 && (!strcmp(argv[1], "--ps3-setup") || !strcmp(argv[1], "--ps3-undo"))) { // started by the launcher as administrator, for the PS3 controller's driver and nothing else
         const auto log = game_install_root() / "userdata" / "ps3_controller.log"; std::error_code ec; std::filesystem::create_directories(log.parent_path(), ec); return argv[1][6] == 's' ? ps3_setup(log.c_str()) : ps3_undo(log.c_str());
@@ -86,8 +107,8 @@ static int run(int argc, char** argv) {
     // K2XPC.exe is a windowed program: started from Explorer it has nowhere to print, so its log goes to <install>/userdata/k2xpc.log.
     // Given somewhere (a redirected file, or the pipe of the launcher's own --prepare-shaders), it keeps it; --build-game from a
     // terminal prints there.
-    if (HANDLE e = GetStdHandle(STD_ERROR_HANDLE); !e || e == INVALID_HANDLE_VALUE) {
-        if (argc >= 3 && !strcmp(argv[1], "--build-game") && AttachConsole(ATTACH_PARENT_PROCESS)) { FILE* x; freopen_s(&x, "CONOUT$", "w", stdout); freopen_s(&x, "CONOUT$", "w", stderr); }
+    if (HANDLE e = GetStdHandle(STD_ERROR_HANDLE); !e || e == INVALID_HANDLE_VALUE || (given.play && by_recomplauncher())) {
+        if (((argc >= 3 && !strcmp(argv[1], "--build-game")) || given.prepare || !options) && AttachConsole(ATTACH_PARENT_PROCESS)) { FILE* x; freopen_s(&x, "CONOUT$", "w", stdout); freopen_s(&x, "CONOUT$", "w", stderr); }
         else {
             const auto dir = game_install_root() / "userdata"; std::error_code ec; std::filesystem::create_directories(dir, ec); keep_logs(dir);
             FILE* x; if (!_wfreopen_s(&x, (dir / "k2xpc.log").c_str(), L"w", stderr)) { setvbuf(stderr, nullptr, _IONBF, 0); _dup2(_fileno(stderr), _fileno(stdout)); }
@@ -95,20 +116,22 @@ static int run(int argc, char** argv) {
     }
 #endif
 #if defined(K2XPC_GUI) && !defined(_WIN32)
-    if (!isatty(2) && argc < 2 + (argc == 2 && !strcmp(argv[1], "--play"))) { // started from Steam or the desktop: the log goes to ~/K2XPC/userdata/k2xpc.log
+    if (!isatty(2) && (argc < 2 || given.play)) { // started from Steam or the desktop: the log goes to ~/K2XPC/userdata/k2xpc.log
         const auto dir = game_install_root() / "userdata"; std::error_code ec; std::filesystem::create_directories(dir, ec); keep_logs(dir); if (freopen((dir / "k2xpc.log").c_str(), "w", stderr)) { setvbuf(stderr, nullptr, _IONBF, 0); dup2(2, 1); }
     }
 #endif
     if (argc >= 3 && !strcmp(argv[1], "--build-game")) return build_game(argc, argv);
     if (argc >= 4 && !strcmp(argv[1], "--prepare-shaders")) return prepare_shaders(argv);
+    if (!options) { fprintf(stderr, "%s\n", wrong.c_str()); return 2; }
+    if (given.prepare) return launcher_prepare(given);
     cpu_count(); // sets the affinity asked for by tests, before there are threads
     // Without arguments: the launcher (the player's copy, the first build, Play); with them: kz2 <EBOOT.elf> [user folder]
-    std::string eboot_path, user_path; const bool direct = argc == 2 && !strcmp(argv[1], "--play"); // the skip-launcher exe
+    std::string eboot_path, user_path; const bool direct = given.play; // the skip-launcher exe, another launcher
     if (argc < 2 || direct) {
 #ifdef _WIN32
         DWORD ids[2]; if (GetConsoleProcessList(ids, 2) == 1) ShowWindow(GetConsoleWindow(), SW_HIDE); // started from Explorer: nobody reads this console
 #endif
-        const LaunchChoice c = launcher_run(direct); if (!c.play) return 0;
+        const LaunchChoice c = launcher_run(direct, given); if (!c.play) return c.code;
         eboot_path = c.eboot.string(); user_path = c.user.string();
         for (int n = 1; n <= 9; n++) fs_set_dlc(n, c.dlc[n]);
         const auto root = game_install_root(); // the player's shaders (game_build.cpp), unless named otherwise

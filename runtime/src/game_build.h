@@ -69,7 +69,7 @@ bool packs_prepared(const std::filesystem::path& programs, const std::string& id
 bool game_shaders_ready(const std::filesystem::path& out, const std::filesystem::path& gpu, const std::string& packs);
 // CLEAR SHADER CACHE: they are deleted; PREPARE SHADERS makes them again
 void game_shaders_clear(const std::filesystem::path& out, const std::filesystem::path& gpu);
-std::filesystem::path game_install_root(); // the exe's folder; KZ_SDK_ROOT names another
+std::filesystem::path game_install_root(); // the exe's folder; KZ_SDK_ROOT names another. On Linux RECOMPLAUNCHER_DATA too: the one folder a game started by RecompLauncher writes to
 std::filesystem::path game_tools_root();   // the folder of sdk, tools and toolchain: the same on Windows; on Linux the AppImage, while game_install_root is the player's ~/K2XPC
 unsigned game_build_threads();             // this PC's processor threads
 unsigned game_build_auto_jobs();           // what AUTO takes for the compilers: the threads, as far as the free memory allows (about 1.5 GB each)

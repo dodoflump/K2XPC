@@ -175,17 +175,37 @@ void save_folder(const fs::path& p = chosen_game) {
     put("game_folder", p); put("update_folder", chosen_update); put("data_folder", chosen_data); put("scan_folder", chosen_scan); if (build_threads) f << "build_threads " << build_threads << "\n"; if (!look_up) f << "update_check 0\n";
 }
 
+// ---- paths named on the command line (LaunchGiven): the same finders and the same checks, on them instead of on the data folder
+LaunchGiven given; std::string pack_wrong[4]; // pack_wrong: what is wrong with --dlcN's file
+Found find_given() {
+    Found f; std::error_code ec; if (given.game.empty()) f = find_in(data_folder); else if (fs::is_regular_file(given.game, ec)) f.isos = { given.game };
+    else if (const fs::path g = find_ps3_game(given.game); g.empty()) f = find_in(given.game); else if (Sfo s; read_sfo(g / "PARAM.SFO", s)) { f.disc = g.parent_path(); f.sfo = s; }
+    if (!given.update.empty()) f.updates = find_in(given.update).updates; return f;
+}
+void given_packs(Dlc& d) { // which pack a file is, its name says (dlc_2_..), else the option it was given with. The same pack twice counts once
+    for (int n = 1; n <= 3; n++) {
+        const fs::path& p = given.dlc[n]; pack_wrong[n].clear(); if (p.empty() || std::find(std::begin(d.file), std::end(d.file), p) != std::end(d.file)) continue;
+        if (const PackState st = pack_check(p); st != PackState::whole) {
+            pack_wrong[n] = !there(p) ? "This file is not there any more. Choose the map pack again." : st == PackState::encrypted ? "This map pack is still encrypted. K2XPC needs the decrypted file, dlc_" + std::to_string(n) + "_data_ps3.psarc." : "This is not a map pack, or the file is damaged or incomplete.";
+            kz_log("launcher: --dlc%d, not used: %s", n, pack_wrong[n].c_str()); continue; }
+        std::string name = utf8(p.filename()); for (char& c : name) c = (char)tolower((unsigned char)c);
+        const int k = name.size() > 5 && name.starts_with("dlc_") && name[4] >= '1' && name[4] <= '3' && name[5] == '_' ? name[4] - '0' : n;
+        if (d.file[k].empty()) d.file[k] = p; else kz_log("launcher: --dlc%d is map pack %d, which is there already", n, k); }
+    if (!given.update.empty()) find_dlc(given.update, 4, d); if (std::error_code ec; fs::is_directory(given.game, ec)) find_dlc(given.game, 4, d); // packs in the player's folders count as they do in the data folder
+}
+bool any_given() { return !given.game.empty() || !given.update.empty(); }
+
 void check() {
     const int serial = ++check_serial; { std::lock_guard g(info_lock); info = {}; info.status = Status::checking; }
     std::thread([serial] { try {
-        Info r; ensure_data_folder(); const Found f = find_in(data_folder); std::vector<fs::path> folders;
+        Info r; const bool named = any_given(); if (!named) ensure_data_folder(); const Found f = named ? find_given() : find_in(data_folder); std::vector<fs::path> folders;
         if (!f.disc.empty()) { r.folder = f.disc; r.ps3_game = f.disc / "PS3_GAME"; r.sfo = f.sfo; folders = f.updates; r.from_data_folder = true; }
-        else if (!chosen_game.empty() && !find_ps3_game(chosen_game).empty()) { r.ps3_game = find_ps3_game(chosen_game); r.folder = r.ps3_game.parent_path(); read_sfo(r.ps3_game / "PARAM.SFO", r.sfo); folders = updates_near(r.folder); }
+        else if (given.game.empty() && !chosen_game.empty() && !find_ps3_game(chosen_game).empty()) { r.ps3_game = find_ps3_game(chosen_game); r.folder = r.ps3_game.parent_path(); read_sfo(r.ps3_game / "PARAM.SFO", r.sfo); folders = given.update.empty() ? updates_near(r.folder) : f.updates; }
         if (r.ps3_game.empty() || (r.from_data_folder && !game_version(r.sfo.title_id))) if (const Iso i = find_iso(f.isos); !i.file.empty() && (r.ps3_game.empty() || (i.problem.empty() && game_version(i.sfo.title_id)))) {
             std::string why = i.problem; fs::path at; if (why.empty()) if (at = iso_open(i.file, why); at.empty()) why = SYSTEM + std::string(" could not open \"") + utf8(i.file.filename()) + "\" (" + why + "). Unpack it into a folder in the DATA FOLDER, then SCAN AGAIN.";
             r.iso = i.file; folders = f.updates; if (at.empty()) { r.status = Status::iso_problem; r.detail = why; kz_log("launcher: %s", why.c_str()); if (game_version(i.sfo.title_id)) r.sfo = i.sfo; } else { r.folder = at; r.ps3_game = at / "PS3_GAME"; r.sfo = i.sfo; r.from_data_folder = true; } }
         if (r.iso.empty() || r.ps3_game.empty()) iso_close(); // not needed, or not any more
-        find_dlc(data_folder, 4, r.dlc); if (!r.from_data_folder && !r.folder.empty()) find_dlc(r.folder.parent_path(), 2, r.dlc); // beside a game chosen with an earlier launcher too, as with its updates
+        given_packs(r.dlc); if (given.game.empty()) find_dlc(data_folder, 4, r.dlc); if (!r.from_data_folder && !r.folder.empty()) find_dlc(r.folder.parent_path(), 2, r.dlc); // beside a game chosen with an earlier launcher too, as with its updates
         for (int n = 1; n <= 9; n++) if (!r.dlc.file[n].empty() || !r.dlc.locked[n].empty() || r.dlc.odd[n]) kz_log("launcher: map pack %d: %s", n, !r.dlc.file[n].empty() ? utf8(r.dlc.file[n]).c_str() : !r.dlc.locked[n].empty() ? ("still encrypted, not used: " + utf8(r.dlc.locked[n])).c_str() : "damaged, not used");
         const GameVersion* gv = game_version(r.sfo.title_id); std::vector<fs::path> fit = folders; // a disc whose data was not compared with the European one's: only updates of its own, or without papers
         if (!gv || !gv->alike) std::erase_if(fit, [&](const fs::path& x) { Sfo s; read_sfo(x / "PARAM.SFO", s); return !s.title_id.empty() && s.title_id != r.sfo.title_id; });

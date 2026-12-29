@@ -41,6 +41,7 @@ template <class T> struct Com { T* p = nullptr; Com() = default; Com(const Com&)
 
 constexpr char SYSTEM[] = "Windows"; // what opens the .iso
 #include "launcher_data.inc"
+#include "launcher_prepare.inc"
 
 // CHOOSE FOLDER: another folder to look in for the game and the updates, kept in k2xpc.cfg. Choosing K2XPC's own folder goes back to it.
 bool pick_data_folder(HWND owner) {
@@ -78,8 +79,8 @@ void ps3_tell(HWND w) { // what came of it, once
     else if (r == PS3_NONE) MessageBoxW(w, L"No PS3 controller was found. Plug it in with its USB cable and try again.", L"K2XPC - PS3 controller", MB_OK | MB_ICONWARNING);
     else MessageBoxW(w, L"The PS3 controller could not be set up. userdata\\ps3_controller.log says why.", L"K2XPC - PS3 controller", MB_OK | MB_ICONERROR);
 }
-void look_for_update(bool asked = false) { if (const char* e = getenv("KZ_NO_UPDATE"); !asked && ((e && *e == '1') || !look_up)) return; updater.state = UpdateState::checking; if (update_thread.joinable()) update_thread.join(); update_thread = std::thread([] { updater.look(root); }); }
-void start_update() { if (updater.busy()) return; if (update_thread.joinable()) update_thread.join(); updater.state = UpdateState::downloading; update_thread = std::thread([] { updater.install(root); }); }
+void look_for_update(bool asked = false) { if (by_recomplauncher()) return; if (const char* e = getenv("KZ_NO_UPDATE"); !asked && ((e && *e == '1') || !look_up)) return; updater.state = UpdateState::checking; if (update_thread.joinable()) update_thread.join(); update_thread = std::thread([] { updater.look(root); }); }
+void start_update() { if (updater.busy() || by_recomplauncher()) return; if (update_thread.joinable()) update_thread.join(); updater.state = UpdateState::downloading; update_thread = std::thread([] { updater.install(root); }); }
 
 struct Ui {
     HWND hwnd = nullptr; Com<ID2D1Factory> d2d; Com<ID2D1RenderTarget> rt; Com<ID2D1HwndRenderTarget> hrt; Com<IWICBitmap> offscreen; Com<IDWriteFactory> dw; Com<IWICImagingFactory> wic; // offscreen: KZ_LAUNCHER_SHOTS, for tests
@@ -187,8 +188,8 @@ struct Ui {
         }
         if (const UpdateState u = updater.state; s != Status::building) { // beside the clock: UPDATE TO .. when there is one, else CHECK FOR UPDATES
             if (u == UpdateState::available || u == UpdateState::failed) buttons.push_back({ u == UpdateState::failed ? L"TRY THE UPDATE AGAIN" : L"UPDATE TO " + wide(updater.version), [] { start_update(); } });
-            else buttons.push_back({ u == UpdateState::checking ? L"CHECKING\x2026" : L"CHECK FOR UPDATES", [this] { if (updater.state != UpdateState::checking) { asked = true; look_for_update(true); } } });
-            buttons.back().top = true;
+            else if (!by_recomplauncher()) buttons.push_back({ u == UpdateState::checking ? L"CHECKING\x2026" : L"CHECK FOR UPDATES", [this] { if (updater.state != UpdateState::checking) { asked = true; look_for_update(true); } } });
+            if (!by_recomplauncher()) buttons.back().top = true;
             if (ps3_left > 0) { buttons.push_back({ ps3_busy ? L"SETTING UP\x2026" : L"SET UP PS3 CONTROLLER", [this] { ps3_start_setup(hwnd); } }); buttons.back().top = buttons.back().ps3 = true; } }
         focus = 0; (void)keep;                                       // a new state: its main action first
     }
@@ -393,7 +394,7 @@ static LaunchChoice run_page(bool checked = false) {
     }
     if (shots.empty()) ShowWindow(u.hwnd, SW_SHOWNORMAL);
     double next_shot = 1.0; int shot_n = 0;
-    ps3_look(); Updater::tidy(root); look_for_update(); ensure_data_folder(); if (!checked) check(); // checked: the skip-launcher start already looked, and found something to show
+    ps3_look(); if (!by_recomplauncher()) Updater::tidy(root); look_for_update(); ensure_data_folder(); if (!checked) check(); // checked: the skip-launcher start already looked, and found something to show
     while (!u.quit) {
         MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
         if (u.quit || !u.rt) break;
@@ -415,11 +416,13 @@ static LaunchChoice run_page(bool checked = false) {
     return u.choice;                                                // u and its COM objects go here, before CoUninitialize
 }
 
-LaunchChoice launcher_run(bool direct) {
+LaunchChoice launcher_run(bool direct, const LaunchGiven& g) {
+    given = g;
     root = game_install_root(); config_file = root / "k2xpc.cfg"; load_folder();
     if (direct) { // the skip-launcher exe: the same checks without a window; when all is ready the game starts at once, else the launcher shows what is missing
-        ensure_data_folder(); check();
+        if (!any_given()) ensure_data_folder(); check();
         for (;;) { { std::lock_guard g(info_lock); if (info.status != Status::checking && info.status != Status::combining) { if (info.status == Status::ready) return ready_choice(); break; } } Sleep(10); }
+        if (any_given() || by_recomplauncher()) return not_ready();    // whoever named the files says what is missing
         kz_log("launcher: skip-launcher start, but not ready: the launcher shows why");
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -427,3 +430,4 @@ LaunchChoice launcher_run(bool direct) {
     LaunchChoice out = run_page(direct);
     CoUninitialize(); return out;
 }
+int launcher_prepare(const LaunchGiven& g) { given = g; return prepare(); }
