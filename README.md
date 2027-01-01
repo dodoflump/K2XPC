@@ -125,6 +125,8 @@ Since 1.3.0 that is up to 39 % more than before, thanks to the speed work of [@A
 - Character detail: 100 % to 300 %, soldiers keep their detailed models farther away.
 - Saturation: 0 % to 200 %, 100 % is the original picture.
 - HDR for HDR screens, with its own brightness and highlights. Off by default.
+- DLSS Super Resolution on NVIDIA RTX cards: with RESOLUTION below the size of your screen, the game draws the smaller picture and DLSS builds it up to the screen's size (DISPLAY: DLSS).
+  It needs NVIDIA's `nvngx_dlss.dll` beside the program (PC_SETTINGS.md).
 - Field of view, weapon field of view and aiming field of view, also at mounted guns and in the exoskeleton.
 - An FPS counter, simple or detailed (1 % low, longest frame, frame graph), drawn in the style of the game's menus.
 
@@ -238,7 +240,8 @@ What K2XPC can't do, or hasn't been tested with. Some of this may change, but no
   official servers are gone, and a fan server may close one day. Skirmish against bots always works, with all maps.
 - **PSN features**: friends, messages, clans and syncing trophies. Trophies are kept on your PC only.
 - **A macOS version.** A player made a fork for the Mac, [K2XMac](https://github.com/sub0x0ne/K2XMac/). It isn't made or tested by me.
-- **Save states, DLSS/FSR/XeSS and texture packs.**
+- **Save states, FSR/XeSS and texture packs.**
+- **DLSS together with HDR.** DLSS upscales the picture when HDR is off; with HDR on, the frame goes to HDR's own pass instead (PC_SETTINGS.md).
 - **PS3 controllers over Bluetooth on Windows.** They work over USB only.
 - **On Linux**: .iso files (copy the files out of them first). HDR is there, but it has only been tested on Windows with an NVIDIA card.
 

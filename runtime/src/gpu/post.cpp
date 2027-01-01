@@ -142,6 +142,14 @@ static bool run_on_images(const PostPlan& p) {
         kz_log("post check: on images, mean %.3f, alpha %.3f, %.4f%% more than 16 apart (motion blur %d, depth of field %d, bloom %d, reflections %d, weapon in cover %d; depth in format %d)", sum[0] / 3. / n, (double)sum[1] / n, 100. * far / n / 4, was.motion, was.dof, was.bloom, was.lens, was.close != 0, (int)b->fmt); }
     return true;
 }
+// DLSS (dlss.cpp) asks at flip for the depth and the velocity of the last frame's effects on images. The images are looked up
+// again here, in case a surface was taken over between the effects and the flip
+bool post_dlss_inputs(Image*& depth, Image*& speed, u32& w, u32& h) {
+    depth = speed = nullptr; w = h = 0; if (!hd_on || !hd.depth) return false;
+    depth = surface_own_image(hd.depth, 320, 180, post_scale); speed = hd.speed ? surface_own_image(hd.speed, 320, 180, post_scale) : nullptr;
+    if (!depth || !speed || (depth->fmt != VK_FORMAT_B8G8R8A8_UNORM && depth->fmt != VK_FORMAT_R32_SFLOAT) || speed->fmt != VK_FORMAT_B8G8R8A8_UNORM) return false;
+    w = depth->w; h = depth->h; return true;
+}
 void post_run(const PostPlan& p, bool from_guest, float test_shape, u32 test_scale) {
     if (!mirror.b) create(); pass_end();
     u32 lo = ~0u, hi = 0; for (auto& n : p.nodes) { auto use = [&](u32 a, u32 s) { if (a) { lo = std::min(lo, a); hi = std::max(hi, a + s); } }; use(n.dst, n.ds * n.h); use(n.src, n.ss * n.sh); use(n.src2, n.ss2 * n.sh2); use(n.fuzz, n.ss * n.h); }

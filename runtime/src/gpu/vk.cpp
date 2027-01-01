@@ -16,6 +16,7 @@
 #include "counter.h"
 #include "hdr.h"
 #include "pipeline.h"
+#include "dlss.h"
 #include "watch.h"
 #include <algorithm>
 #include <array>
@@ -714,7 +715,9 @@ static void record(Batch& b) {
         const VkClearColorValue black{}; if (w < (s32)swap_w || h < (s32)swap_h) vkCmdClearColorImage(cb, t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &m.subresourceRange); // the bars. Without them all of it is drawn over anyway
         m.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; m.oldLayout = m.newLayout; vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &m);
         VkImageBlit bl{}; bl.srcSubresource = bl.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }; bl.srcOffsets[0] = { r.offset.x, r.offset.y, 0 }; bl.srcOffsets[1] = { (s32)(r.offset.x + r.extent.width), (s32)(r.offset.y + r.extent.height), 1 }; bl.dstOffsets[0] = { x, y, 0 }; bl.dstOffsets[1] = { std::min(x + w, (s32)swap_w), std::min(y + h, (s32)swap_h), 1 };
-        const bool hdr = swap_hdr && b.present.hdr && image < swap_fbs.size(), colours = (hdr || (!swap_hdr && b.present.colours != 1)) && image < swap_fbs.size(); if (!colours) vkCmdBlitImage(cb, b.present.src->i, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bl, VK_FILTER_LINEAR); present_height = (u32)h;
+        const bool hdr = swap_hdr && b.present.hdr && image < swap_fbs.size(), colours = (hdr || (!swap_hdr && b.present.colours != 1)) && image < swap_fbs.size(); // DLSS Super Resolution (dlss.cpp) in the place of the plain copy. While SATURATION is not 100 % the frame goes through that pass instead, and DLSS stands aside. So does HDR: its light pass (hdr.cpp) takes the frame itself.
+        Image* up = !hdr && b.present.dlss.color && b.present.colours == 1 ? dlss_present(cb, b.present.dlss, (u32)w, (u32)h, b.id) : nullptr;
+        if (!colours) { if (up) { bl.srcOffsets[0] = { 0, 0, 0 }; bl.srcOffsets[1] = { (s32)up->w, (s32)up->h, 1 }; } vkCmdBlitImage(cb, (up ? up : b.present.src)->i, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bl, VK_FILTER_LINEAR); } present_height = (u32)h;
         const Image* counter = b.present.overlay; if (counter && (counter->w + 8 >= (u32)w || counter->h + 8 >= (u32)h)) counter = nullptr; const bool paged = hdr && (counter || !b.present.over.empty()); if (paged && !page.i) page_make(); const s32 x0 = std::max(x, 0), y0 = std::max(y, 0); const VkRect2D whole{ { x0, y0 }, { (u32)(std::min(x + w, (s32)swap_w) - x0), (u32)(std::min(y + h, (s32)swap_h) - y0) } };
         auto light = [&](VkDescriptorSet set, s32 px, s32 py, s32 pw, s32 ph, float sw, float sh, float saturation) { // HDR: the picture, or the page, onto the screen
             VkRenderPassBeginInfo bi{ VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO }; bi.renderPass = hdr_rp; bi.framebuffer = swap_fbs[image]; bi.renderArea = { { 0, 0 }, { swap_w, swap_h } }; m.image = t; m.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; m.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; m.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT; m.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, nullptr, 0, nullptr, 1, &m);
@@ -783,6 +786,7 @@ void vk_init(const InitOptions& o) {
         if (!have) kz_fatal(nullptr, "vulkan: validation was asked for, but the layer is not installed");
         layers.push_back("VK_LAYER_KHRONOS_validation"); ext.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     }
+    dlss_instance_ext(ext);                                            // NGX asks for the capability extensions it needs
     VkApplicationInfo ai{ VK_STRUCTURE_TYPE_APPLICATION_INFO }; ai.apiVersion = VK_API_VERSION_1_1; ai.pApplicationName = "kz2";
     VkInstanceCreateInfo ii{ VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO }; ii.pApplicationInfo = &ai; ii.enabledExtensionCount = (u32)ext.size(); ii.ppEnabledExtensionNames = ext.data(); ii.enabledLayerCount = (u32)layers.size(); ii.ppEnabledLayerNames = layers.data();
     VkValidationFeatureEnableEXT on[] = { VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT }; VkValidationFeaturesEXT vf{ VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT }; vf.enabledValidationFeatureCount = 1; vf.pEnabledValidationFeatures = on; if (o.validate) ii.pNext = &vf;
@@ -819,6 +823,10 @@ void vk_init(const InitOptions& o) {
     const char* vl = getenv("KZ_VIEW_LISTS"); if ((vl ? *vl == '1' : vk.props.vendorID == 0x1002) && has(VK_KHR_IMAGE_FORMAT_LIST_EXTENSION_NAME)) { vk.view_lists = true; ext.push_back(VK_KHR_IMAGE_FORMAT_LIST_EXTENSION_NAME); } // AMD: see image_create
     const char* dg = getenv("KZ_DEPTH_GENERAL"); vk.depth_general = dg ? *dg == '1' : vk.props.vendorID == 0x1002; // AMD: see image_layout in vk.h
     VkFormatProperties fp; vkGetPhysicalDeviceFormatProperties(vk.phys, VK_FORMAT_D24_UNORM_S8_UINT, &fp); const char* d32 = getenv("KZ_D32"); bool d24 = fp.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT && fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT && !(d32 && *d32 == '1'); vk.depth24 = d24 ? VK_FORMAT_D24_UNORM_S8_UINT : VK_FORMAT_D32_SFLOAT_S8_UINT;
+    { const char* di = getenv("KZ_DLSS_DEPTHINV"); vk.dlss_depth_inverted = dlss_on() && di && *di == '1'; dlss_device_ext(ext, has); } // NGX's own extensions, if the driver has them
+
+    VkPhysicalDeviceBufferDeviceAddressFeaturesEXT bda{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES_EXT }; bda.bufferDeviceAddress = VK_TRUE;    // NGX's core works on buffers through their addresses, when it asked for that
+    if (dlss_device_address() == 1) bda.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;
 
     float prio = 1; VkDeviceQueueCreateInfo qi{ VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO }; qi.queueFamilyIndex = vk.family; qi.queueCount = 1; qi.pQueuePriorities = &prio;
     // Mesa on AMD cuts packHalf2x16 off where the RSX rounds to the nearest (every step a little too dark); its conversion to a real 16-bit number rounds as it should, so its shaders use that
@@ -827,7 +835,7 @@ void vk_init(const InitOptions& o) {
         if (by.driverID == VK_DRIVER_ID_MESA_RADV) { f2.pNext = &f16; vkGetPhysicalDeviceFeatures2(vk.phys, &f2); vk.real_half = f16.shaderFloat16; f16.shaderInt8 = VK_FALSE; f16.pNext = nullptr; vk.depth_direct = true; } }
     // D32S8 as well with Mesa's driver (on a Steam Deck the copies took 2.2 of 20 ms). AMD's own driver keeps the copy: it has read this depth wrongly on several cards (depth_test.cpp).
     vk.depth_direct |= d24; if (const char* e = getenv("KZ_MS_DEPTH")) vk.depth_direct = *e != '0';
-    VkDeviceCreateInfo di{ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO }; di.queueCreateInfoCount = 1; di.pQueueCreateInfos = &qi; di.enabledExtensionCount = (u32)ext.size(); di.ppEnabledExtensionNames = ext.data(); di.pEnabledFeatures = &f; void* chain = nullptr; if (vk.real_half) chain = &f16; if (vk.eds) { ed.pNext = chain; chain = &ed; } if (vk.conditional) { cr.pNext = chain; chain = &cr; } di.pNext = chain;
+    VkDeviceCreateInfo di{ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO }; di.queueCreateInfoCount = 1; di.pQueueCreateInfos = &qi; di.enabledExtensionCount = (u32)ext.size(); di.ppEnabledExtensionNames = ext.data(); di.pEnabledFeatures = &f; void* chain = nullptr; if (dlss_device_address()) { bda.pNext = chain; chain = &bda; } if (vk.real_half) chain = &f16; if (vk.eds) { ed.pNext = chain; chain = &ed; } if (vk.conditional) { cr.pNext = chain; chain = &cr; } di.pNext = chain;
     VkPhysicalDeviceTimelineSemaphoreFeatures tl{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES }; if (getenv("KZ_GPU_WAITS")) { tl.timelineSemaphore = VK_TRUE; tl.pNext = (void*)di.pNext; di.pNext = &tl; } // tests
     VKC(vkCreateDevice(vk.phys, &di, nullptr, &vk.dev));
 #ifndef _WIN32
@@ -882,7 +890,7 @@ void vk_init(const InitOptions& o) {
 void vk_shutdown() {
     batch_wait(cur->id); { std::lock_guard g(work_mutex); quit = true; } work_cv.notify_all(); recorder.join();
     if (shower.joinable()) { bool gone; { std::unique_lock g(show_lock); fetch = rebuild = false; show_quit = true; show_cv.notify_all(); gone = show_cv.wait_for(g, std::chrono::seconds(4), [] { return shower_gone; }); }
-        if (!gone) { if (spare.joinable()) spare.join(); kz_log("display: the driver has not come back; the game ends without waiting for it"); shower.detach(); return; } shower.join(); } vkDeviceWaitIdle(vk.dev); if (spare.joinable()) spare.join();
+        if (!gone) { if (spare.joinable()) spare.join(); kz_log("display: the driver has not come back; the game ends without waiting for it"); shower.detach(); return; } shower.join(); } vkDeviceWaitIdle(vk.dev); if (spare.joinable()) spare.join(); dlss_shutdown();
 }
 }
 void display_mode_changed() { rsx::display_mode_post(); } void picture_shape_changed() { rsx::picture_shape_post(); }

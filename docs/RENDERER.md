@@ -22,6 +22,7 @@ present; without it the same state goes into the pipeline key (tested with `KZ_N
 |---|---|
 | KZ_GPU=null | no renderer; pixel counts are then made up |
 | KZ_HEIGHT=360, 480, 540, 720, 900, 1080, 1440, 2160 | internal resolution for this run; otherwise `userdata/port_settings.txt` |
+| KZ_DLSS=1 | DLSS Super Resolution on for this run, whatever the settings say (the row DLSS in the menus is the setting): the finished picture is upscaled by NVIDIA NGX to the size of the window's (`gpu/dlss.cpp`; PC_SETTINGS.md) |
 | KZ_TIMELINE=flip | records what the queue waited for, GPU batches and SPU jobs for 6 frames (`KZ_TIMELINE_FRAMES`) |
 | KZ_VALIDATE=1 | Vulkan validation with synchronisation checks |
 | KZ_FULLSCREEN=1 | start on the whole monitor; F11 or Alt+Enter switches |

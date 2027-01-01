@@ -11,6 +11,8 @@ Needs VS 2022 BuildTools with the clang-cl, CMake and Windows SDK components, pl
 
 `hooks.txt` lists engine functions the runtime replaces: the recompiled one is then called `orig_X`, and `sub_X` is native. Running the recompiler again touches only files that change.
 
+DLSS Super Resolution (PC_SETTINGS.md) is compiled in when `KZ_NGX_SDK` names the root of NVIDIA's NGX SDK (https://github.com/NVIDIA/DLSS; a folder with `include/` and `lib/Windows_x86_64/`): `-DKZ_NGX_SDK=C:/ngx_sdk` for cmake. Without it `gpu/dlss.cpp` is a stub, `KZ_DLSS` does nothing and the row DLSS cannot be switched on. The program is built on another system than Windows with `glslc` and `llvm-lib` of the same LLVM (`KZ_GLSLC` names another glslc).
+
 Use dash-style flags with clang-cl: Git Bash rewrites /flags into paths.
 
 CMake fetches the source of Opus, for voice chat, from its makers the first time it runs, and checks it. Without a net, unpack opus-1.5.2 yourself and add `-DFETCHCONTENT_SOURCE_DIR_OPUS=<folder>`.

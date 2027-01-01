@@ -37,6 +37,8 @@ struct Device {
     bool depth_general = false;                                        // AMD cards (KZ_DEPTH_GENERAL=0 or 1 decides otherwise): the depth and stencil surfaces stay in VK_IMAGE_LAYOUT_GENERAL. See image_layout
     bool depth_ordered = false;                                        // the copy of the depth is kept in the order the programs read it (surface_ordered); cards that read it wrongly through a view (depth_test.cpp)
     bool view_lists = false;                                           // images that are viewed with a second format name it (VK_KHR_image_format_list). AMD cards; KZ_VIEW_LISTS=0 or 1 decides otherwise. See image_create
+    bool dlss = false;                                                 // the device extensions NGX needs are all in (dlss.cpp)
+    bool dlss_depth_inverted = false;                                  // the depth DLSS gets has its far plane at 0.0 (KZ_DLSS_DEPTHINV=1)
     PFN_vkCmdSetCullModeEXT SetCullMode; PFN_vkCmdSetFrontFaceEXT SetFrontFace; PFN_vkCmdSetPrimitiveTopologyEXT SetPrimitiveTopology;
     PFN_vkCmdSetDepthTestEnableEXT SetDepthTestEnable; PFN_vkCmdSetDepthWriteEnableEXT SetDepthWriteEnable; PFN_vkCmdSetDepthCompareOpEXT SetDepthCompareOp;
     PFN_vkCmdSetDepthBoundsTestEnableEXT SetDepthBoundsTestEnable; PFN_vkCmdSetStencilTestEnableEXT SetStencilTestEnable; PFN_vkCmdSetStencilOpEXT SetStencilOp;
@@ -86,7 +88,10 @@ struct PassBegin { VkRenderPass rp; VkFramebuffer fb; u32 w, h; u32 target, dept
 // Something laid over the frame when it is presented (trophies.cpp). page: x, y and the clip are in the menus' picture of 1280x720, which stands in the middle; otherwise it hangs top right, below the
 // FPS counter, x pixels further to the right. w, h: pixels, one to one from sx, sy of the image; fade 0 .. 1 (gone)
 struct Over { VkDescriptorSet set; bool page; float x, y, w, h, cx0, cy0, cx1, cy1; s32 sx, sy; float fade; };
-struct Present { std::vector<Over> over; Image* src = nullptr; VkRect2D rect{}; bool filter = true; Image* overlay = nullptr; VkDescriptorSet overlay_set = VK_NULL_HANDLE; VkPipeline overlay_pipe = VK_NULL_HANDLE; float colours = 1; VkDescriptorSet colours_set = VK_NULL_HANDLE; VkPipeline colours_pipe = VK_NULL_HANDLE; bool hdr = false, scene = false; float white = 0, peak = 0; u64 world = 0; /* the time it shows (pacing.cpp) */ VkPipeline hdr_pipe = VK_NULL_HANDLE; }; // overlay: the FPS counter (counter.cpp), top right. colours: not 1: SATURATION, src is drawn and not copied (saturation.cpp). hdr: hdr.cpp; scene: src shows the game's scene, and its alpha says how far the HUD covers it; white, peak: nits
+// DLSS Super Resolution (dlss.cpp): the engine's frame, and the depth and speed pictures of the post effects (post_dlss_inputs),
+// from which a compute pass makes the motion vectors; w, h: their size
+struct DlssIn { Image* color = nullptr; Image* depth = nullptr; Image* speed = nullptr; u32 w = 0, h = 0; };
+struct Present { std::vector<Over> over; Image* src = nullptr; VkRect2D rect{}; bool filter = true; Image* overlay = nullptr; VkDescriptorSet overlay_set = VK_NULL_HANDLE; VkPipeline overlay_pipe = VK_NULL_HANDLE; float colours = 1; VkDescriptorSet colours_set = VK_NULL_HANDLE; VkPipeline colours_pipe = VK_NULL_HANDLE; bool hdr = false, scene = false; float white = 0, peak = 0; u64 world = 0; /* the time it shows (pacing.cpp) */ VkPipeline hdr_pipe = VK_NULL_HANDLE; DlssIn dlss; }; // overlay: the FPS counter (counter.cpp), top right. colours: not 1: SATURATION, src is drawn and not copied (saturation.cpp). hdr: hdr.cpp; scene: src shows the game's scene, and its alpha says how far the HUD covers it; white, peak: nits
 
 // A copy out of the game's memory into upload memory that has been put off: the recorder does it before it records the batch, so that the queue thread, which everything waits for, does
 // not have to. The game may use that memory again once a label behind the draw says so, so chores_settle() comes before every label.

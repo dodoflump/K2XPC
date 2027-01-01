@@ -116,13 +116,16 @@ static std::string quit_functions(const std::string& script) {
         "gBrowser:OpenPopup(\"file:///kin/menu/popups/popupgeneric.jsp\")" + nl + "end" + nl;
 }
 static const std::string quit_answer = "if (id == \"quitdesktop\" and value == \"ok\") then" + nl + "ceTrace(\"PORTQ\")" + nl + "end" + nl
-    + "if (id == \"cutfps\" and value ~= \"ok\") then" + nl + "ceTrace(\"PORTU\")" + nl + "GV()" + nl + "end" + nl; // CUTSCENE FRAME RATE: only on OK does it stay UNLOCKED
-// The warning when CUTSCENE FRAME RATE becomes UNLOCKED: the same popup as QUIT TO DESKTOP
-static std::string cut_functions(const std::string& script) {
-    return "function CW()" + nl + "gBrowserContext:SetPageValue(\"popup.scriptname\", \"" + script + "\")" + nl + "gBrowserContext:SetPageValue(\"popup.id\", \"cutfps\")" + nl +
-        "gBrowserContext:SetPageValue(\"popup.message\", \"" + T("Above 30 frames a second some cutscenes may crash the game. Unlock the cutscene frame rate?") + "\")" + nl + "gBrowserContext:SetPageValue(\"popup.ok\", \"" + T("OK") + "\")" + nl + "gBrowserContext:SetPageValue(\"popup.cancel\", \"" + T("CANCEL") + "\")" + nl +
+    + "if (id == \"cutfps\" and value ~= \"ok\") then" + nl + "ceTrace(\"PORTU\")" + nl + "GV()" + nl + "end" + nl
+    + "if (id == \"dlss\" and value ~= \"ok\") then" + nl + "ceTrace(\"PORTa\")" + nl + "GV()" + nl + "end" + nl; // CUTSCENE FRAME RATE: only on OK does it stay UNLOCKED; DLSS: only on OK does it stay ON
+// The warning when CUTSCENE FRAME RATE becomes UNLOCKED, and the note when DLSS is switched on in a run that cannot use it yet: the same popup as QUIT TO DESKTOP
+static std::string popup_functions(const std::string& script, const char* name, const char* id, const char* text) {
+    return "function " + std::string(name) + "()" + nl + "gBrowserContext:SetPageValue(\"popup.scriptname\", \"" + script + "\")" + nl + "gBrowserContext:SetPageValue(\"popup.id\", \"" + id + "\")" + nl +
+        "gBrowserContext:SetPageValue(\"popup.message\", \"" + T(text) + "\")" + nl + "gBrowserContext:SetPageValue(\"popup.ok\", \"" + T("OK") + "\")" + nl + "gBrowserContext:SetPageValue(\"popup.cancel\", \"" + T("CANCEL") + "\")" + nl +
         "gBrowser:OpenPopup(\"file:///kin/menu/popups/popupgeneric.jsp\")" + nl + "end" + nl;
 }
+static std::string cut_functions(const std::string& script) { return popup_functions(script, "CW", "cutfps", "Above 30 frames a second some cutscenes may crash the game. Unlock the cutscene frame rate?"); }
+static std::string dlss_functions(const std::string& script) { return popup_functions(script, "DW", "dlss", "DLSS starts with the next start of the game. Switch it on?"); }
 static std::string entry_text(const char* title, const char* about) { return "title = \"" + T(title) + "\", description = \"" + T(about) + "\""; }
 static std::string quit_menu() { return "{ " + entry_text("QUIT TO DESKTOP", "Close the game and return to Windows") + ", links = nil }"; }
 static std::string says_lang() { return "ceTrace(\"PORTL" + std::to_string(page_lang) + "\")" + nl; }
@@ -133,7 +136,7 @@ static std::string gfx_functions(bool trophies) {
     const std::string display = "gBrowser:GetTagByName(\"listPortDisplay\"):GetSelectedIndex() < " + std::to_string(GFX_QUALITY);
     return "function GV()" + nl + says_lang() + "for i = 0, " + std::to_string((trophies ? GFX_ROWS : GFX_LEVELS) - 1) + nl + "do" + nl + "if " + skip + " then" + nl + "gBrowser:GetTagByName(\"go\" .. i):SetCaption(ceTrace(\"PORTT\" .. i))" + nl + "end" + nl + "end" + nl
         + slide + "end" + nl
-        + "function GD()" + nl + "if " + display + " then" + nl + step("listPortDisplay", 0, "if ceTrace(\"PORTX\") then" + nl + "CW()" + nl + "end" + nl) + "end" + nl // not on SET FOV TO DEFAULT, the row after the last value
+        + "function GD()" + nl + "if " + display + " then" + nl + step("listPortDisplay", 0, "if ceTrace(\"PORTX\") then" + nl + "CW()" + nl + "end" + nl + "if ceTrace(\"PORTp\") then" + nl + "DW()" + nl + "end" + nl) + "end" + nl // not on SET FOV TO DEFAULT, the row after the last value; the warnings of CUTSCENE FRAME RATE and DLSS
         + step("listPortGraphics", GFX_QUALITY) + "if gBrowser:GetTagByName(\"listPortPad\"):IsVisible() then" + nl + "if gBrowser:GetTagByName(\"listPortPad\"):GetSelectedIndex() < " + std::to_string(GFX_ACCESS - GFX_PAD) + " then" + nl + "ceTrace(\"PORTG\" .. (gBrowser:GetTagByName(\"listPortPad\"):GetSelectedIndex() + " + std::to_string(GFX_PAD) + "))" + nl + "GV()" + nl + "else" + nl + "ceTrace(\"PORTH\" .. (gBrowser:GetTagByName(\"listPortPad\"):GetSelectedIndex() - " + std::to_string(GFX_ACCESS - GFX_PAD) + "))" + nl + "PV()" + nl + "end" + nl + "end" + nl + step("listPortAccess", GFX_ACCESS) + step("listPortCheats", GFX_CHEATS) + (trophies ? step("listPortTrophyOptions", GFX_TROPHIES) : "") + "end" + nl + "function GR()" + nl + "ceTrace(\"PORTR\")" + nl + "GV()" + nl + "end" + nl;
 }
 static const std::string gfx_poll = "if ceTrace(\"PORTD\") then" + nl + "GD()" + nl + "end" + nl;
@@ -142,7 +145,7 @@ static const std::string gfx_poll = "if ceTrace(\"PORTD\") then" + nl + "GD()" +
 static const char* const grey_online = "disabled = ceTrace(\"PORTg\"), "; // CHEATS in the pause menu, which a mission, SKIRMISH and an online match share
 static std::string port_entries(const std::string& script, int first, bool language) {
     auto entry = [&](int k, const char* list, const char* title, const char* about, const char* more = "") { return "{ " + entry_text(title, about) + ", " + more + "link = \"static://script." + script + ".ShowOptionsSubMenu(" + std::to_string(first + k) + ")\", sub_menu_list=\"" + list + "\", links = {}}," + nl; };
-    return entry(0, "listPortDisplay", language ? "DISPLAY" : "PC DISPLAY", "Display mode, resolution, frame rate and field of view") + entry(1, "listPortGraphics", "GRAPHICS", "Antialiasing, shadows, level of detail and post effects")
+    return entry(0, "listPortDisplay", language ? "DISPLAY" : "PC DISPLAY", "Display mode, resolution, DLSS, frame rate and field of view") + entry(1, "listPortGraphics", "GRAPHICS", "Antialiasing, shadows, level of detail and post effects")
         + entry(2, "listPortKeys", "MOUSE AND KEYBOARD", "Change the controls") + entry(3, "listPortPad", "CONTROLLER", "Buttons, sensitivity, presets, vibration and gyro") + entry(4, "listPortAccess", "ACCESSIBILITY", "Head bob, vibration and reloading while aiming") + entry(5, "listPortCheats", "MODIFIERS", language ? "Unlocked missions are played in a campaign of their own. Yours stays as it is" : "Endless ammunition and god mode", language ? "" : grey_online)
         + (language ? "{ " + entry_text("LANGUAGE", "Change the language of the game") + ", link = \"file:///kin/menu/options/languageselect.jsp\", links = {}}," + nl : "");
 }
@@ -209,7 +212,7 @@ static bool edit_page(std::string& s) { // the main menu
             "function OnEnterPage()" + nl + says_lang() + "if getn(gMenu) == 6 then" + nl + "gMenu[9] = " + quit_menu() + nl + "gMenu[8] = gMenu[6]" + nl + "gMenu[7] = gMenu[5]" + nl + "gMenu[6] = " + trophy_menu(rows) + nl + "gMenu[5] = { " + entry_text("PC SETTINGS", "Settings of the PC version") + ", links = {" + nl + port_entries("mainmenuscript", 1, true) + "} }" + nl + "end" + nl + keys_listen("mainmenuscript") + hide + "ceTrace(\"PORTW\")" + nl + "gModule:CheckCampaignTrophyUnlocks()")
         && replace_once(s, "function HideAllSettingOptions()" + nl, "function HideAllSettingOptions()" + nl + hide)
         && replace_once(s, "function ShowOptionsSubMenu(subMenuIdx)" + nl, "function ShowOptionsSubMenu(subMenuIdx)" + nl + "gOptionsTable = gMenu[4]" + nl + "if gList:GetSelectedIndex() == 4 then" + nl + "gOptionsTable = gMenu[5]" + nl + "GV()" + nl + "PV()" + nl + "KV()" + nl + "end" + nl + "if gList:GetSelectedIndex() == 5 then" + nl + "gOptionsTable = gMenu[6]" + nl + "GV()" + nl + "TV()" + nl + "gDescription:SetValue(ceTrace(\"PORTO\"))" + nl + "end" + nl)
-        && replace_once(s, "function TestMenu()" + nl, gfx_functions(true) + pad_functions() + keys_functions() + trophy_functions(rows) + quit_functions("mainmenuscript") + cut_functions("mainmenuscript") + look + "function TestMenu()" + nl)
+        && replace_once(s, "function TestMenu()" + nl, gfx_functions(true) + pad_functions() + keys_functions() + trophy_functions(rows) + quit_functions("mainmenuscript") + cut_functions("mainmenuscript") + dlss_functions("mainmenuscript") + look + "function TestMenu()" + nl)
         && replace_once(s, "function OnUpdatePage()" + nl + "if (gMenuSelectChange", "function OnUpdatePage()" + nl + "if ceTrace(\"PORTC\") then" + nl + "KV()" + nl + "PV()" + nl + "GV()" + nl + "end" + nl + gfx_poll + "if ceTrace(\"PORTA\") then" + nl + "MC()" + nl + "end" + nl + "if (gMenuSelectChange"))) return false;
     if (std::string o = s; edit_online_menu(o)) s.swap(o); else kz_log("port menu: the main menu has no servers to choose from, the rest of it is there"); // PC SETTINGS does not hang on WARZONE
     return true;
@@ -227,7 +230,7 @@ static bool edit_paused(std::string& s, int controls_g, int place_g, int options
         && replace_once(s, "function OnPopupClose(id, value)" + nl, "function OnPopupClose(id, value)" + nl + quit_answer)
         && replace_once(s, "function HideAllSettingOptions()" + nl, "function HideAllSettingOptions()" + nl + hide)
         && replace_once(s, go, go + "GV()" + nl + "PV()" + nl + "KV()" + nl + (mute ? "ceTrace(\"PORTu\")" + nl + "MV()" + nl : "") + keys_listen("ingameoptionsscript"))
-        && replace_once(s, "function DebugMenu()" + nl, gfx_functions(false) + pad_functions() + keys_functions() + quit_functions("ingameoptionsscript") + cut_functions("ingameoptionsscript") + (mute ? mute_functions() : "") + "function DebugMenu()" + nl)
+        && replace_once(s, "function DebugMenu()" + nl, gfx_functions(false) + pad_functions() + keys_functions() + quit_functions("ingameoptionsscript") + cut_functions("ingameoptionsscript") + dlss_functions("ingameoptionsscript") + (mute ? mute_functions() : "") + "function DebugMenu()" + nl)
         && replace_once(s, "function OnUpdatePage()" + nl + "if (gMenuSelectChange", "function OnUpdatePage()" + nl + "if ceTrace(\"PORTC\") then" + nl + "KV()" + nl + "PV()" + nl + "GV()" + nl + "end" + nl + gfx_poll + "if (gMenuSelectChange");
 }
 static bool edit_pause(std::string& s) { return edit_paused(s, 29, 15, 5, 4); }       // RESUME, RESTART, QUIT, OPTIONS
@@ -802,7 +805,7 @@ const ArchiveOverlay* port_menu_overlay(const std::filesystem::path& file) {
     static std::mutex m; static std::map<std::filesystem::path, std::unique_ptr<ArchiveOverlay>> known; std::lock_guard g(m); auto it = known.find(file); if (it == known.end()) it = known.emplace(file, build(file)).first; return it->second.get();
 }
 
-// ---- the script function. ceTrace does nothing in the retail game; here "PORTD" tells whether left or right was pressed, "PORTX" whether the cut scene warning is due, "PORTA" whether a cheat changed what the campaign offers, "PORTY" whether Elite can be chosen, "PORTg" whether this is online play, without cheats, "PORTU" undoes UNLOCKED, "PORTG2" moves row 2 of the graphics page that way, "PORTT2" is its text and "PORTR" puts the angles back; "PORTl" is the place of LEVEL OF DETAIL on its slider, "PORTj" lets the next search for matches find ranked and unranked ones.
+// ---- the script function. ceTrace does nothing in the retail game; here "PORTD" tells whether left or right was pressed, "PORTX" whether the cut scene warning is due, "PORTp" whether the DLSS note is due and "PORTa" undoes it, "PORTA" whether a cheat changed what the campaign offers, "PORTY" whether Elite can be chosen, "PORTg" whether this is online play, without cheats, "PORTU" undoes UNLOCKED, "PORTG2" moves row 2 of the graphics page that way, "PORTT2" is its text and "PORTR" puts the angles back; "PORTl" is the place of LEVEL OF DETAIL on its slider, "PORTj" lets the next search for matches find ranked and unranked ones.
 void movie_can_skip(); // movie_pause.cpp
 int pad_prompts(); // input.cpp
 static std::string trophy_state(const TrophyLine& l) { // "BRONZE", and when it is completed "BRONZE - COMPLETED 2026-12-22"
@@ -828,7 +831,7 @@ static void trace_call(PPUContext& ctx, u8* base) { // "PORTK5": row 5 of the co
     case 'Y': text = cheats_elite() ? "1" : "0"; break;       // the page of the difficulties: may Elite be chosen
     case 'P': text = kbm_active() ? "1" : pad_prompts() ? "2" : "0"; break; // used last: keyboard or mouse, an Xbox controller or a Steam Deck (both have MENU), any other
     case 'm': voice_row_press(atoi(t + 5)); ctx.r[3] = 0; return; case 'u': voice_rows_open(); ctx.r[3] = 0; return; case 'h': case 'q': text = voice_row(atoi(t + 5), t[4] == 'q'); break; // MUTE PLAYERS: a row pressed, the page opens, a row's name, whether it is muted
-    case 'o': case 'C': case 'D': case 'X': case 'A': case 'g': ctx.r[3] = state; ctx.r[4] = t[4] == 'C' ? (int)kbm_rows_changed() | (int)pad_rows_changed() : t[4] == 'A' ? cheats_menu() : t[4] == 'X' ? gfx_cut_warning() : t[4] == 'g' ? net_online() : t[4] == 'o' ? !voice_rows_can() : kbm_menu_side(false) != 0; call(0x3FD650); ctx.r[3] = 1; return; // X: CUTSCENE FRAME RATE became UNLOCKED
+    case 'o': case 'C': case 'D': case 'X': case 'p': case 'A': case 'g': ctx.r[3] = state; ctx.r[4] = t[4] == 'C' ? (int)kbm_rows_changed() | (int)pad_rows_changed() : t[4] == 'A' ? cheats_menu() : t[4] == 'X' ? gfx_cut_warning() : t[4] == 'p' ? gfx_dlss_note() : t[4] == 'g' ? net_online() : t[4] == 'o' ? !voice_rows_can() : kbm_menu_side(false) != 0; call(0x3FD650); ctx.r[3] = 1; return; // X: CUTSCENE FRAME RATE became UNLOCKED; Z: DLSS was switched on and cannot work in this run yet
     case 'W': trophy_rows_prepare(); ctx.r[3] = 0; return; // the main menu opened: the trophies' icons get ready behind it
     case 'O': trophy_rows_prepare(); /* some may have been completed since */ text = std::string(tr("TROPHIES")) + " " + std::to_string(trophy_done()) + " / " + std::to_string(trophy_count()); break;
     case 'N': case 'E': case 'M': { TrophyLine l; if (!trophy_line(atoi(t + 5), l)) { text = " "; break; } text = t[4] == 'N' ? l.name : t[4] == 'E' ? l.detail : trophy_state(l); if (text.empty()) text = " "; break; }
@@ -839,6 +842,7 @@ static void trace_call(PPUContext& ctx, u8* base) { // "PORTK5": row 5 of the co
     case 'B': text = rule_call(t + 5); break;                 // a rule of SKIRMISH (edit_skirmish)
     case 'I': pad_row_press(atoi(t + 5)); ctx.r[3] = 0; return; case 'H': pad_row_step(atoi(t + 5), kbm_menu_side(true)); ctx.r[3] = 0; return; case 'J': text = pad_row_value(atoi(t + 5)); break; case 'i': { char b[16]; snprintf(b, 16, "%.6f", pad_slider(atoi(t + 5))); text = b; break; } // CUSTOM CONTROLS: a row pressed, moved, its value; where its slider stands
     case 'U': gfx_cut_original(); ctx.r[3] = 0; return; // the warning was declined
+    case 'a': gfx_dlss_original(); ctx.r[3] = 0; return; // the note was declined: DLSS is OFF again
     case 'V': { int r = atoi(t + 5); text = r >= 0 && r < ROW_COUNT ? kbm_row_value(r) : " "; break; } case 's': case 'v': { const int r = t[5] - '0'; if (r < 0 || r >= SLIDE_COUNT) break; if (t[4] == 'v') { text = kbm_slider_value(r); break; } char b[16]; snprintf(b, 16, "%.6f", kbm_slider(r)); text = b; break; }
     default: ctx.r[3] = 0; return; }
     if (!text.empty()) { static const u32 at = svc_alloc(1024, 16); snprintf((char*)P(at), 1024, "%s", text.c_str()); ctx.r[3] = state; ctx.r[4] = at; call(0x3FD220); ctx.r[3] = 1; return; } // lua_pushstring

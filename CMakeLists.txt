@@ -54,6 +54,16 @@ target_include_directories(kz_gpu PUBLIC runtime/include PRIVATE ${VULKAN_SDK}/I
 target_link_libraries(kz_gpu PUBLIC ${VULKAN_SDK}/Lib/vulkan-1.lib)
 target_compile_options(kz_gpu PRIVATE -O2 -Z7 -EHsc -W3 -D_CRT_SECURE_NO_WARNINGS)
 target_compile_definitions(kz_gpu PUBLIC KZ_RUNTIME)
+# DLSS Super Resolution (KZ_DLSS=1): NVIDIA NGX through the static wrapper of its SDK (https://github.com/NVIDIA/DLSS).
+# KZ_NGX_SDK is the SDK's root, with include/ and lib/Windows_x86_64/. The wrapper needs a C runtime and the system libraries
+# its loader uses (registry, driver-store lookups), so it hangs off the renderer's link. Without the SDK, dlss.cpp compiles
+# to a stub, KZ_DLSS does nothing and the row DLSS cannot be switched on.
+set(KZ_NGX_SDK "" CACHE PATH "the NVIDIA NGX (DLSS) SDK's root, with include/ and lib/; DLSS Super Resolution is compiled in when it is set")
+if(KZ_NGX_SDK)
+  target_include_directories(kz_gpu PRIVATE ${KZ_NGX_SDK}/include)
+  target_link_libraries(kz_gpu PUBLIC ${KZ_NGX_SDK}/lib/Windows_x86_64/x64/nvsdk_ngx_s.lib advapi32 user32 ole32 shell32)
+  target_compile_definitions(kz_gpu PUBLIC KZ_NGX_SDK)
+endif()
 file(GLOB RUNTIME_SRC CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/runtime/src/*.cpp)
 # The exe: runtime and (later) launcher, without game code. It loads k2xpc_game.dll when the game starts (delay-loaded: the exe
 # runs without it). Its import library for that DLL comes from the list of the DLL's exports alone, so it needs no game code.

@@ -1,0 +1,27 @@
+#version 450
+// The engine's velocity and depth, as DLSS wants them (dlss.cpp): motion vectors and depth, each at the size of the
+// upscaled picture. The velocity is drawn for the engine's motion blur (post_hd.cpp, FINAL): two bytes, 128 in the middle,
+// whose walk of reach = (d - 128) * 1120 * S / (65536 * N) * (2 * N - 1) pixels at 640 x S covers one frame's motion.
+// DLSS wants the same walk in pixels of the picture it gets, and from now towards before: the sign is turned around.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0, rgba8) readonly uniform image2D speed;
+layout(set = 0, binding = 1, rgba8) readonly uniform image2D depth8;
+layout(set = 0, binding = 2, r32f) readonly uniform image2D depthf;
+layout(set = 0, binding = 3, rgba16f) writeonly uniform image2D mv;
+layout(set = 0, binding = 4, r32f) writeonly uniform image2D depth_out;
+layout(push_constant) uniform K { ivec4 dims; vec4 k; }; // dims: w, h of the picture, sw, sh of the velocity and depth; k: mv x, mv y, kind, unused (kind: 1 the depth is a float, else four bytes; 2 more: far is 1.0 - z)
+void main() {
+  ivec2 p = ivec2(gl_GlobalInvocationID.xy); if (p.x >= dims.x || p.y >= dims.y) return;
+  vec2 uv = (vec2(p) + 0.5) / vec2(dims.xy) * vec2(dims.zw); // where that pixel is in the velocity and depth
+  vec2 f = fract(uv - 0.5); ivec2 q = ivec2(floor(uv - 0.5));
+  vec2 g = vec2(0); // the velocity, between four pixels each
+  for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) {
+    ivec2 r = clamp(q + ivec2(x, y), ivec2(0), dims.zw - 1);
+    g += (floor(imageLoad(speed, r).rg * 255.0 + 0.02) - 128.0) * (1.0 - f.x - (1.0 - 2.0 * f.x) * float(x)) * (1.0 - f.y - (1.0 - 2.0 * f.y) * float(y));
+  }
+  imageStore(mv, p, vec4(-g * k.xy, 0.0, 1.0));
+  float z; if (mod(k.z, 2.0) < 0.5) { uvec4 b = uvec4(imageLoad(depth8, clamp(ivec2(uv), ivec2(0), dims.zw - 1)) * 255.0 + 0.5); z = uintBitsToFloat(b.a << 24 | b.r << 16 | b.g << 8 | b.b); } // depth_of of post_hd.comp
+  else z = imageLoad(depthf, clamp(ivec2(uv), ivec2(0), dims.zw - 1)).r;
+  if (k.z >= 1.5) z = 1.0 - z;
+  imageStore(depth_out, p, vec4(clamp(z, 0.0, 1.0), 0.0, 0.0, 1.0));
+}
