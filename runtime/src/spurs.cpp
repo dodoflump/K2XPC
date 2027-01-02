@@ -444,6 +444,7 @@ static unsigned __stdcall worker_main(void* p) {
     me.fiber = ConvertThreadToFiberEx(nullptr, FIBER_FLAG_FLOAT_SWITCH); spu_bind(me.spu);
     if (in.nspus > 1) me.seat = room_join(false);
     static const int spins = [] { if (const char* e = getenv("KZ_SPINS")) return atoi(e); u32 n = cpu_count(); return n >= 8 ? 100 : 20; }();
+    if (in.nspus == 1) thread_prompt(); // the synth's mix runs here, about 2 ms at a time, and next to it only short pieces of unpacking
     while (!in.quit) {
         auto& bell = in.bells[me.group]; u32 epoch = bell.epoch.load(); bool more = false, pass = false;
         {
