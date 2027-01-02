@@ -45,10 +45,18 @@ if(NOT DEFINED VULKAN_SDK)
     set(VULKAN_SDK C:/VulkanSDK/1.4.363.0)
   endif()
 endif()
+# glslc on the build host: the SDK's own one on Windows, otherwise one from the PATH
+if(NOT DEFINED KZ_GLSLC)
+  if(CMAKE_HOST_WIN32)
+    set(KZ_GLSLC ${VULKAN_SDK}/Bin/glslc.exe)
+  else()
+    set(KZ_GLSLC glslc)
+  endif()
+endif()
 file(GLOB GPU_SRC CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/runtime/src/gpu/*.cpp)
 file(GLOB GPU_GLSL CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/runtime/src/gpu/glsl/*)
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/gpu/util_shaders.inc DEPENDS ${GPU_GLSL}
-  COMMAND ${CMAKE_COMMAND} -DGLSLC=${VULKAN_SDK}/Bin/glslc.exe -DSRC=${CMAKE_SOURCE_DIR}/runtime/src/gpu/glsl -DOUT=${CMAKE_BINARY_DIR}/gpu/util_shaders.inc -P ${CMAKE_SOURCE_DIR}/runtime/src/gpu/glsl/make.cmake VERBATIM)
+  COMMAND ${CMAKE_COMMAND} -DGLSLC=${KZ_GLSLC} -DSRC=${CMAKE_SOURCE_DIR}/runtime/src/gpu/glsl -DOUT=${CMAKE_BINARY_DIR}/gpu/util_shaders.inc -P ${CMAKE_SOURCE_DIR}/runtime/src/gpu/glsl/make.cmake VERBATIM)
 add_library(kz_gpu STATIC ${GPU_SRC} ${CMAKE_BINARY_DIR}/gpu/util_shaders.inc)
 target_include_directories(kz_gpu PUBLIC runtime/include PRIVATE ${VULKAN_SDK}/Include ${CMAKE_BINARY_DIR}/gpu)
 target_link_libraries(kz_gpu PUBLIC ${VULKAN_SDK}/Lib/vulkan-1.lib)
@@ -58,8 +66,14 @@ file(GLOB RUNTIME_SRC CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/runtime/src/*.cpp)
 # The exe: runtime and (later) launcher, without game code. It loads k2xpc_game.dll when the game starts (delay-loaded: the exe
 # runs without it). Its import library for that DLL comes from the list of the DLL's exports alone, so it needs no game code.
 get_filename_component(KZ_LLVM_BIN ${CMAKE_CXX_COMPILER} DIRECTORY)
+# llvm-lib on the build host: llvm-lib.exe when the host is Windows, otherwise plain llvm-lib
+if(CMAKE_HOST_WIN32)
+  set(KZ_LLVM_LIB ${KZ_LLVM_BIN}/llvm-lib.exe)
+else()
+  set(KZ_LLVM_LIB ${KZ_LLVM_BIN}/llvm-lib)
+endif()
 add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/k2xpc_game_import.lib DEPENDS ${CMAKE_SOURCE_DIR}/runtime/game/k2xpc_game.def
-  COMMAND ${KZ_LLVM_BIN}/llvm-lib.exe /machine:x64 /def:${CMAKE_SOURCE_DIR}/runtime/game/k2xpc_game.def /out:${CMAKE_BINARY_DIR}/k2xpc_game_import.lib VERBATIM)
+  COMMAND ${KZ_LLVM_LIB} /machine:x64 /def:${CMAKE_SOURCE_DIR}/runtime/game/k2xpc_game.def /out:${CMAKE_BINARY_DIR}/k2xpc_game_import.lib VERBATIM)
 add_custom_target(k2xpc_game_import DEPENDS ${CMAKE_BINARY_DIR}/k2xpc_game_import.lib)
 # K2XPC_PACKAGE (build/pkg, tools/package/make_package.sh): the same program as K2XPC.exe, a windowed program writing its log to a
 # file. Development keeps kz2.exe, a console program. The game module records the exe's name when it is built, so a package build
