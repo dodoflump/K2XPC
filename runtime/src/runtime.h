@@ -58,6 +58,7 @@ void tls_configure(u32 image, u32 filesz, u32 memsz);
 u32 tls_create();                               // guest r13 for a new thread
 
 // Waits for a short time with far better precision than Sleep(), whose 1 us lasts 1 to 2 ms. The engine's physics code polls with sleeps of 1 us.
+void thread_prompt();                                                  // the calling thread does a little work that must not wait: the sound's
 void thread_critical();                                                // the calling thread decides the frame rate: it should run on the fastest cores
 void sleep_us(u64 us); void game_sleep(PPUContext& ctx); bool mem_mapped(u32 a);
 

@@ -219,6 +219,8 @@ static u32 stack_alloc(u32 n) {
 // Tells Windows not to save power on this thread. Nothing more: keeping these threads on the fast cores of a processor with two kinds was measured to be
 // slower by a tenth, with and without moving all others to the slow ones.
 void thread_critical() { if (const char* e = getenv("KZ_PRIO")) SetThreadPriority(GetCurrentThread(), atoi(e)); THREAD_POWER_THROTTLING_STATE t{ THREAD_POWER_THROTTLING_CURRENT_VERSION, THREAD_POWER_THROTTLING_EXECUTION_SPEED, 0 }; SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &t, sizeof t); }
+// The sound's threads come before all others, after K3XPC. The engine gives them priorities of 10 and 75 (main has 1001, lower comes first), and Windows never knew: with few processors the mix came late, and a block was heard twice. KZ_PROMPT=0: as before.
+void thread_prompt() { static const bool on = [] { const char* e = getenv("KZ_PROMPT"); return !e || *e != '0'; }(); if (on) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL); }
 static const bool exact_main = [] { const char* e = getenv("KZ_EXACT_MAIN"); return e ? *e != '0' : cpu_count() >= 8; }();
 static bool short_poll() { thread_local const bool main = exact_main && tl_thread && tl_thread->name == "main"; return main; }
 #ifndef _WIN32
@@ -361,6 +363,7 @@ static unsigned __stdcall thread_main(void* p) {
     // The step of the physics, 30 times a second, is this thread's: it hands out the work to the tasks (spurs.cpp, physics_tasks) and does the rest itself, while the main thread sleeps until it is done. It was one of many: any
     // worker could take its processor, for a time slice at worst, while six tasks waited awake for it. So it goes before them, and keeps off the cores of geometry and the queue thread. KZ_PHYSICS_FIRST=0: as before.
     if (t->name == "Havok PPU Thread") if (const char* e = getenv("KZ_PHYSICS_FIRST"); !e || *e != '0') { thread_critical(); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST); room_join(true); }
+    if (t->name == "syn_tick_timer_thread" || t->name == "snd_stream_service_thread") thread_prompt(); // the synth's clock, which starts each mix, and the streamed sounds
     guest_call(t->ctx, t->opd);
     thread_exit(t->ctx.r[3]);
 }
