@@ -4,7 +4,7 @@ A pack is a folder of pictures that are shown in the place of the game's texture
 **A pack holds nothing of the game if it was drawn from scratch. One made from the game's textures, also by enlarging them, still contains the game's pictures: do not pass it on. Share the tool or the recipe instead.**
 
 ## Using a pack
-Start the game with `KZ_TEX_PACK` set to the pack's folder, in PowerShell: `$env:KZ_TEX_PACK = 'C:/some/pack'`, then start `K2XPC.exe` from there. Without it nothing changes.
+Put its folder into `userdata/texture_packs`, so that the files are in `userdata/texture_packs/NAME/*.dds`, and choose it with TEXTURE PACK on the page GRAPHICS, also while playing. OFF, the default, is the game's own textures; NOT AVAILABLE means that there are no folders. Of long names the start is shown, with a number in front if two look alike.
 The game's own texture shows until a file has been read, so a wall may turn sharper a moment after it came into view. Files with a fault are left out; `k2xpc.log` says which and why.
 
 ## Making one
@@ -14,7 +14,7 @@ The game's own texture shows until a file has been read, so a wall may turn shar
    - 1, 2, 4 or 8 times the width and the height of the texture, at most 8192, and at most 88 MiB for the whole file
    - BC1, BC2, BC3, BC7 or uncompressed B8G8R8A8, whatever the texture itself is; one flat picture, its rows and levels without gaps
    - with all smaller levels (mipmaps) down to 1x1. It is also shown without them, but flickers at a distance
-4. Start the game again to see changed files.
+4. Set TEXTURE PACK to OFF and back to see changed and added files, without starting the game again.
 
 **Format.** BC1 takes half as much as BC7 and is fine for most of this game's muted surfaces. BC7 is better for smooth gradients, lettering and soft transparency (there it is as large as BC3).
 
@@ -36,3 +36,6 @@ All numbers have 64 bits and wrap around; `mix(a, b)` is the 128-bit product of 
 3. The hash is mix(h0 ^ h1, h2 ^ h3) ^ h3.
 
 To check a tool: the 32 bytes 0, 1, 2 ... 31 give `CABE7DEB95012EBB`, the 100 bytes 0 to 99 give `10B3C4DDBD8DE4CB`. This stays as it is, so that packs keep working; the same picture in another region's game has the same name. Two textures with the same largest level, size and format share one file.
+
+## For tests
+`KZ_TEX_PACK=folder` shows a pack from anywhere, whatever the menu says.

@@ -32,6 +32,8 @@ their numbers counted over all lists. The pause menu's OPTIONS had places for si
 in a test all of them were still drawn; they have the next row. The slider is the game's own (`_SliderMedium`), `GFX_SLIDER_WIDTH` in `kbm.h` tells the mouse which one it is; left and right move it by a step and stop at the ends. `PORTl`: where it stands.
 **CHARACTER DETAIL** (`character_detail`, issue 173): 100 to 300 % on a slider, 100 % is the console's and the default. How far from the eye soldiers keep their finer models: the console changes them at 5, 10 and 15 m, 300 % at 15, 30 and 45 m (`soldier_detail.cpp`, `sub_004654A0` replaced). The vertices of a frame go to 22.5 MB
 in 90 pieces, as on the console; while one frame needs more than 52 of them the option steps back towards 100 %, at 68 it does nothing. Cost at 300 %: the triangles of soldiers and their shadows rise by about a third of the whole frame's; RTX 3080 and i7-13700KF at 1440p without a limit within the noise (about 295 frames per second), processor time of all threads +9 %; Steam Deck in the landing at Corinth Sands +0.42 ms +- 0.22 a frame (11.1 ms), 4 %.
+
+**TEXTURE PACK** (`texture_pack`): OFF by default, then the folders in `userdata/texture_packs` by name. See [TEXTURE_PACKS.md](TEXTURE_PACKS.md).
 Tests: `KZ_SET_LIVE=FILE` (not in the package's exe) applies lines like `lod 50` put into FILE at once and saves nothing; `tools/bench/options.py` measures several settings in one run with it.
 
 ## HDR (25 December 2026)

@@ -3,6 +3,8 @@
 #include "memory.h"
 #include "pipeline.h"
 #include "watch.h"
+#include "../port_settings.h"
+#include "../services.h"
 #include "../runtime.h"
 #include <algorithm>
 #include <atomic>
@@ -51,16 +53,16 @@ void texture_dump(const TexDesc& d, bool colour) {
     if (list) { fprintf(list, "%s,%u,%u,%02X,%u,%u,%u\n", name.c_str(), d.w, d.h, d.fmt, d.levels, colour, saved); fflush(list); }
 }
 
-// ---- showing a pack. KZ_TEX_PACK=folder. A file has the name of the texture it replaces and holds BC1, BC2, BC3, BC7 or B8G8R8A8, whatever the texture itself is, at 1, 2, 4 or 8 times its width and height.
+// ---- showing a pack: the folder in userdata/texture_packs that TEXTURE PACK (GRAPHICS) names, or KZ_TEX_PACK=folder. A file has the name of the texture it replaces and holds BC1, BC2, BC3, BC7 or B8G8R8A8, whatever the texture itself is, at 1, 2, 4 or 8 times its width and height.
 // The reader, a thread of its own, loads and checks a file when its texture is first met; until it is there the game's own texture shows. Once per frame the finished ones are handed to the card, no more than PER_FRAME
 // bytes of them. What a pack may take on the card has a limit (pack_limit): then pictures that were not drawn for a while go, and when all are in use, the game's own stay.
 struct File { std::vector<u8> bytes; u32 start = 0, w = 0, h = 0; VkFormat fmt = VK_FORMAT_UNDEFINED; std::vector<u32> sizes; u32 total = 0; VkDeviceSize need = 0; }; // total: in the ring; need: on the card, as the driver says
 static ImageDesc desc_of(const File& f) { return { f.fmt, f.w, f.h, 1, (u32)f.sizes.size(), 1, 1, false, true, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT }; }
 struct Picture { fs::path path; enum { ABSENT, READING, SHOWN, BAD } state = ABSENT; Image* image = nullptr; u64 not_before = 0; }; // not_before: a batch; there was no room
 struct Pack { std::unordered_map<std::string, Picture> pictures; std::unordered_map<u64, Picture*> of_texture; };
-struct Job { Picture* p; u32 w, h; std::unique_ptr<File> file; };
+struct Job { u64 opening; Picture* p; /* only valid while this is the opening */ fs::path path; u32 w, h; std::unique_ptr<File> file; };
 static constexpr u64 PER_FRAME = 24ull << 20, AHEAD = 192ull << 20, LARGEST = 88ull << 20; // AHEAD: read, but not on the card yet. LARGEST: an upload of one picture has to fit in the ring (ring_room)
-static std::unique_ptr<Pack> pack; static u64 pack_bytes, pack_going; static u32 pack_count, said; // bytes on the card; pack_going: those of them that go as soon as the card is done with them
+static std::unique_ptr<Pack> pack; static u64 opening; /* counts up with every choice: what was read for an earlier one is thrown away */ static u32 under_way; /* asked and not back yet */ static u64 pack_bytes, pack_going; static u32 pack_count, said; // bytes on the card; pack_going: those of them that go as soon as the card is done with them
 static std::mutex reader_lock; static std::condition_variable reader_cv; static std::deque<Job> asked, done; static u64 done_bytes;
 
 static const char* file_read(const fs::path& path, u32 w, u32 h, File& f) { // null, or what is wrong with it
@@ -79,8 +81,8 @@ static const char* file_read(const fs::path& path, u32 w, u32 h, File& f) { // n
 static void reader() {
     SetThreadDescription(GetCurrentThread(), L"texture pack"); SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     for (std::unique_lock l(reader_lock);;) {
-        reader_cv.wait(l, [] { return !asked.empty() && done_bytes < AHEAD; }); Job j = std::move(asked.front()); asked.pop_front(); const fs::path path = j.p->path; l.unlock();
-        j.file = std::make_unique<File>(); if (const char* why = file_read(path, j.w, j.h, *j.file)) { kz_log("textures: %s is left out: %s", text(path).c_str(), why); j.file.reset(); }
+        reader_cv.wait(l, [] { return !asked.empty() && done_bytes < AHEAD; }); Job j = std::move(asked.front()); asked.pop_front(); l.unlock();
+        j.file = std::make_unique<File>(); if (const char* why = file_read(j.path, j.w, j.h, *j.file)) { kz_log("textures: %s is left out: %s", text(j.path).c_str(), why); j.file.reset(); }
         l.lock(); if (j.file) done_bytes += j.file->bytes.size(); done.push_back(std::move(j));
     }
 }
@@ -104,19 +106,30 @@ static bool picture_show(Picture& p, const File& f) {
     for (u32 l = 0; l < f.sizes.size(); l++) { memcpy(r.p + at, src, f.sizes[l]); VkBufferImageCopy c{}; c.bufferOffset = r.off + at; c.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1 }; c.imageExtent = { std::max(f.w >> l, 1u), std::max(f.h >> l, 1u), 1 }; rg.push_back(c); src += f.sizes[l]; at += (f.sizes[l] + 15) & ~15u; }
     pre_upload(p.image, std::move(rg)); p.image->last_batch = cur->id; p.state = Picture::SHOWN; pack_bytes += p.image->mem.size; pack_count++; return true;
 }
-static void pack_open(const fs::path& dir) {
-    if (dir.empty()) return; pack = std::make_unique<Pack>(); std::error_code ec; for (auto& x : fs::directory_iterator(dir, ec)) { std::string e = text(x.path().extension()); for (char& c : e) c = (char)tolower((u8)c); if (std::error_code no; e != ".dds" || !x.is_regular_file(no)) continue; std::string n = text(x.path().stem()); for (char& c : n) c = (char)toupper((u8)c); auto& p = pack->pictures[n]; if (p.path.empty() || x.path() < p.path) p.path = x.path(); /* Linux: names that differ only in capitals */ }
-    if (ec) kz_log("textures: %s cannot be read: %s", text(dir).c_str(), ec.message().c_str());
+static void pack_open(const fs::path& dir) { // always from nothing, also the one that was open before: files may have been added, changed or taken away
+    opening++; { std::lock_guard g(reader_lock); under_way -= (u32)asked.size(); asked.clear(); }
+    if (pack) { kz_log("textures: %u pictures of the last pack were on the card, %llu MB", pack_count, (unsigned long long)((pack_bytes - pack_going) >> 20)); for (auto& [n, p] : pack->pictures) if (p.state == Picture::SHOWN) picture_drop(p); pack.reset(); said = 0; } texture_epoch++; if (dir.empty()) { kz_log("textures: the game's own"); return; }
+    pack = std::make_unique<Pack>(); std::error_code ec; for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) { const auto& x = *it; std::string e = text(x.path().extension()); for (char& c : e) c = (char)tolower((u8)c); if (std::error_code no; e != ".dds" || !x.is_regular_file(no)) continue; std::string n = text(x.path().stem()); for (char& c : n) c = (char)toupper((u8)c); auto& p = pack->pictures[n]; if (p.path.empty() || x.path() < p.path) p.path = x.path(); /* Linux: names that differ only in capitals */ }
+    if (ec) kz_log("textures: %s cannot be read to its end: %s", text(dir).c_str(), ec.message().c_str());
     kz_log("textures: %zu files in %s, at most %llu MB of them on the card", pack->pictures.size(), text(dir).c_str(), (unsigned long long)(pack_limit() >> 20)); static bool started = false; if (!started) { started = true; std::thread(reader).detach(); }
 }
-bool texture_pack_on() { static const bool first = [] { const char* e = getenv("KZ_TEX_PACK"); pack_open(e ? e : ""); return true; }(); (void)first; return pack != nullptr; }
+static int name_id(const std::string& n) { return (int)(hash_bytes(n.data(), n.size()) & 0x7FFFFFFF) | 1; }
+}
+std::vector<TexturePackName> texture_packs() { std::vector<TexturePackName> l; std::error_code ec, no; for (std::filesystem::directory_iterator it(fs_user_root() / "texture_packs", ec), end; !ec && it != end; it.increment(ec)) if (const auto& x = *it; x.is_directory(no)) { const std::string n = rsx::text(x.path().filename()); l.push_back({ rsx::name_id(n), n }); } std::sort(l.begin(), l.end(), [](auto& a, auto& b) { return a.name < b.name; });
+    for (size_t i = 1; i < l.size(); i++) for (size_t k = 0; k < i; k++) if (l[k].id == l[i].id) { l[i].id = (int)(((u32)l[i].id + 2) & 0x7FFFFFFF); k = (size_t)-1; } return l; } // two names with the same number: the later one takes the next
+namespace rsx {
+static void pack_choose() { // the player changed TEXTURE PACK, or the first frame
+    static const char* const given = getenv("KZ_TEX_PACK"); static int shown = 0; static bool first = true; if (given && *given) { if (first) pack_open(given); first = false; return; }
+    const int want = gfx_now(GFX_TEXTURES); if (want == shown) return; shown = want; fs::path dir; if (want) for (auto& p : texture_packs()) if (p.id == want) dir = fs_user_root() / "texture_packs" / fs::path(std::u8string(p.name.begin(), p.name.end())); pack_open(dir);
+}
+bool texture_pack_on() { return pack != nullptr; }
 void texture_pack_tick() { // once per frame
-    if (!texture_pack_on()) return; u64 sent = 0; static bool full = false;
+    pack_choose(); if (!under_way) return; u64 sent = 0; static u64 full = 0; // full: the opening for which it was said
     for (int k = 0; k < 16; k++) {
         Job j; { std::lock_guard g(reader_lock); if (done.empty()) break; const File* f = done.front().file.get(); if (f && sent && sent + f->total > PER_FRAME) break; // a larger one goes alone
-            if (f && room_for(f->need) == WAIT) break; j = std::move(done.front()); done.pop_front(); if (j.file) done_bytes -= j.file->bytes.size(); } reader_cv.notify_one();
+            if (f && done.front().opening == opening && room_for(f->need) == WAIT) break; j = std::move(done.front()); done.pop_front(); if (j.file) done_bytes -= j.file->bytes.size(); } reader_cv.notify_one(); under_way--; if (j.opening != opening) continue;
         if (!j.file) { j.p->state = Picture::BAD; continue; }
-        if (room_for(j.file->need) != YES || !picture_show(*j.p, *j.file)) { j.p->state = Picture::ABSENT; j.p->not_before = cur->id + 4000; if (!full) { full = true; kz_log("textures: no more room for the pack on the card (%llu MB used); the game's own are shown for the rest", (unsigned long long)(pack_bytes >> 20)); } continue; }
+        if (room_for(j.file->need) != YES || !picture_show(*j.p, *j.file)) { j.p->state = Picture::ABSENT; j.p->not_before = cur->id + 4000; if (full != opening) { full = opening; kz_log("textures: no more room for the pack on the card (%llu MB used); the game's own are shown for the rest", (unsigned long long)(pack_bytes >> 20)); } continue; }
         sent += j.file->total; }
     if (sent) { texture_epoch++; if (!said || pack_count >= said + 100) { said = pack_count; kz_log("textures: %u pictures of the pack are on the card, %llu MB", pack_count, (unsigned long long)(pack_bytes >> 20)); } }
 }
@@ -127,7 +140,7 @@ Image* texture_pack(const TexDesc& d) { // right after texture_get(d): null, or 
         std::vector<std::vector<u8>> top; if (!texture_levels(d, hash, 1, top)) return nullptr; // the game is writing there: next time
         std::string n = picture_name(name_hash(top[0]), d); for (char& c : n) c = (char)toupper((u8)c); auto p = pack->pictures.find(n); it = pack->of_texture.emplace(k, p == pack->pictures.end() ? nullptr : &p->second).first; }
     Picture* const p = it->second; if (!p) return nullptr;
-    if (p->state == Picture::ABSENT && cur->id >= p->not_before) { p->state = Picture::READING; { std::lock_guard g(reader_lock); asked.push_back({ p, d.w, d.h, nullptr }); } reader_cv.notify_one(); }
+    if (p->state == Picture::ABSENT && cur->id >= p->not_before) { p->state = Picture::READING; { std::lock_guard g(reader_lock); asked.push_back({ opening, p, p->path, d.w, d.h, nullptr }); under_way++; } reader_cv.notify_one(); }
     return p->state == Picture::SHOWN ? p->image : nullptr;
 }
 void texture_pack_refuse(const TexDesc& d) { // the picture that texture_pack just gave cannot be used: not for a while
