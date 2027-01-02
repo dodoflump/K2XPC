@@ -96,27 +96,28 @@ static VkImageAspectFlags aspect_of(VkFormat f) {
 // floats, gets a copy in that format instead (surface_alias).
 VkFormat format_twin(VkFormat f) {
     switch (f) { case VK_FORMAT_B8G8R8A8_UNORM: return VK_FORMAT_B8G8R8A8_SRGB; case VK_FORMAT_B8G8R8A8_SRGB: return VK_FORMAT_B8G8R8A8_UNORM; case VK_FORMAT_BC1_RGBA_UNORM_BLOCK: return VK_FORMAT_BC1_RGBA_SRGB_BLOCK; case VK_FORMAT_BC1_RGBA_SRGB_BLOCK: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
-    case VK_FORMAT_BC2_UNORM_BLOCK: return VK_FORMAT_BC2_SRGB_BLOCK; case VK_FORMAT_BC2_SRGB_BLOCK: return VK_FORMAT_BC2_UNORM_BLOCK; case VK_FORMAT_BC3_UNORM_BLOCK: return VK_FORMAT_BC3_SRGB_BLOCK; case VK_FORMAT_BC3_SRGB_BLOCK: return VK_FORMAT_BC3_UNORM_BLOCK; default: return VK_FORMAT_UNDEFINED; }
+    case VK_FORMAT_BC2_UNORM_BLOCK: return VK_FORMAT_BC2_SRGB_BLOCK; case VK_FORMAT_BC2_SRGB_BLOCK: return VK_FORMAT_BC2_UNORM_BLOCK; case VK_FORMAT_BC3_UNORM_BLOCK: return VK_FORMAT_BC3_SRGB_BLOCK; case VK_FORMAT_BC3_SRGB_BLOCK: return VK_FORMAT_BC3_UNORM_BLOCK; case VK_FORMAT_BC7_UNORM_BLOCK: return VK_FORMAT_BC7_SRGB_BLOCK; case VK_FORMAT_BC7_SRGB_BLOCK: return VK_FORMAT_BC7_UNORM_BLOCK; default: return VK_FORMAT_UNDEFINED; }
 }
-Image* image_create(const ImageDesc& d) {
+Image* image_create(const ImageDesc& d, bool may_fail, VkDeviceSize* only_size) {
+    auto full = [&](VkResult e) { if (may_fail && (e == VK_ERROR_OUT_OF_DEVICE_MEMORY || e == VK_ERROR_OUT_OF_HOST_MEMORY)) return true; VKC(e); return false; };
     static std::atomic<u32> uid{ 1 }; auto* i = new Image; i->fmt = d.fmt; i->w = d.w; i->h = d.h; i->d = d.d; i->levels = d.levels; i->layers = d.layers; i->samples = d.samples; i->cube = d.cube; i->mutable_fmt = d.mutable_fmt; i->aspect = aspect_of(d.fmt); i->uid = uid++;
     VkImageCreateInfo ci{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO }; ci.imageType = d.d > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D; ci.format = d.fmt; ci.extent = { d.w, d.h, d.d }; ci.mipLevels = d.levels; ci.arrayLayers = d.layers;
     ci.samples = (VkSampleCountFlagBits)d.samples; ci.usage = d.usage; ci.flags = (d.cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0) | (d.mutable_fmt ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0);
     VkImageFormatListCreateInfo fl{ VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO }; VkFormat both[2] = { d.fmt, format_twin(d.fmt) };
     if (d.mutable_fmt && vk.view_lists && d.samples == 1) { i->listed = true; i->twin = both[1]; fl.viewFormatCount = both[1] ? 2 : 1; fl.pViewFormats = both; ci.pNext = &fl; if (!both[1]) ci.flags &= ~(VkImageCreateFlags)VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT; }
     const u32 fam[2] = { vk.family, vk.family ? 0u : 1u }; if (d.shared) { ci.sharingMode = VK_SHARING_MODE_CONCURRENT; ci.queueFamilyIndexCount = 2; ci.pQueueFamilyIndices = fam; }
-    VKC(vkCreateImage(vk.dev, &ci, nullptr, &i->i)); VkMemoryRequirements r; vkGetImageMemoryRequirements(vk.dev, i->i, &r);
-    i->mem = mem_take(r, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0, true); VKC(vkBindImageMemory(vk.dev, i->i, i->mem.m, i->mem.off)); return i;
+    if (full(vkCreateImage(vk.dev, &ci, nullptr, &i->i))) { delete i; return nullptr; } VkMemoryRequirements r; vkGetImageMemoryRequirements(vk.dev, i->i, &r); if (only_size) { *only_size = r.size; vkDestroyImage(vk.dev, i->i, nullptr); delete i; return nullptr; }
+    i->mem = mem_take(r, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0, true, may_fail); if (!i->mem.block) { vkDestroyImage(vk.dev, i->i, nullptr); delete i; return nullptr; } if (full(vkBindImageMemory(vk.dev, i->i, i->mem.m, i->mem.off))) { vkDestroyImage(vk.dev, i->i, nullptr); mem_give(i->mem); delete i; return nullptr; } return i;
 }
 void image_destroy_now(Image* i) { for (auto& [k, v] : i->views) vkDestroyImageView(vk.dev, v, nullptr); vkDestroyImage(vk.dev, i->i, nullptr); mem_give(i->mem); delete i; }
-VkImageView image_view(Image* i, VkImageViewType type, VkFormat fmt, VkImageAspectFlags aspect, u32 swizzle, u32 first, u32 levels) {
+VkImageView image_view(Image* i, VkImageViewType type, VkFormat fmt, VkImageAspectFlags aspect, u32 swizzle, u32 first, u32 levels, bool may_fail) {
     if (!levels) levels = i->levels - first;
     u64 key = (u64)fmt << 32 | (u64)type << 28 | (u64)aspect << 24 | (u64)swizzle << 10 | first << 5 | levels; if (fmt != i->fmt && (!i->mutable_fmt || (i->listed && fmt != i->twin))) kz_fatal(nullptr, "view format %d of an image with format %d", fmt, i->fmt);
     if (i->view && i->view_key == key) return i->view; VkImageView& v = i->views[key]; i->view_key = key; if (v) return i->view = v;
     static const VkComponentSwizzle s[] = { VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_G, VK_COMPONENT_SWIZZLE_B, VK_COMPONENT_SWIZZLE_A, VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_ONE };
     VkImageViewCreateInfo ci{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO }; ci.image = i->i; ci.viewType = type; ci.format = fmt; ci.subresourceRange = { aspect, first, levels, 0, i->layers };
     if (swizzle != SW_ID) ci.components = { s[swizzle & 7], s[swizzle >> 3 & 7], s[swizzle >> 6 & 7], s[swizzle >> 9 & 7] };
-    VKC(vkCreateImageView(vk.dev, &ci, nullptr, &v)); return i->view = v;
+    const VkResult e = vkCreateImageView(vk.dev, &ci, nullptr, &v); if (may_fail && (e == VK_ERROR_OUT_OF_DEVICE_MEMORY || e == VK_ERROR_OUT_OF_HOST_MEMORY)) return i->view = v = VK_NULL_HANDLE; VKC(e); return i->view = v;
 }
 
 // ---- batches

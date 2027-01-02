@@ -60,12 +60,12 @@ void vk_shutdown();                                                    // waits 
 
 Buffer buffer_create(VkDeviceSize size, VkBufferUsageFlags usage, bool host, bool cached = false, bool both = false); // both: on the card and open to the processor
 void buffer_destroy(Buffer& b);
-Image* image_create(const ImageDesc& d);
+Image* image_create(const ImageDesc& d, bool may_fail = false, VkDeviceSize* only_size = nullptr); // may_fail: null where memory has run out. only_size: makes nothing, says what it would take on the card
 void image_destroy_now(Image* i);
 enum : u32 { SW_R, SW_G, SW_B, SW_A, SW_0, SW_1 };
 constexpr u32 sw(u32 r, u32 g, u32 b, u32 a) { return r | g << 3 | b << 6 | a << 9; }
 constexpr u32 SW_ID = SW_R | SW_G << 3 | SW_B << 6 | SW_A << 9;
-VkImageView image_view(Image* i, VkImageViewType type, VkFormat fmt, VkImageAspectFlags aspect, u32 swizzle = SW_ID, u32 first_level = 0, u32 levels = 0); // swizzle: 3 bits per channel, see SW_*
+VkImageView image_view(Image* i, VkImageViewType type, VkFormat fmt, VkImageAspectFlags aspect, u32 swizzle = SW_ID, u32 first_level = 0, u32 levels = 0, bool may_fail = false); // swizzle: 3 bits per channel, see SW_*
 
 // ---- commands
 struct Pipeline { std::atomic<VkPipeline> p{ VK_NULL_HANDLE }; std::atomic<bool> ready{ false }; };
@@ -122,6 +122,7 @@ u64 batch_finished();                                                  // id of 
 bool short_ways();                                                       // KZ_SHORT_WAYS=0: the graphics card's work as it was before 25 December 2026 (docs/NATIVE.md); 2: by turns of two seconds, for measurements
 extern const bool marks_on;                                             // KZ_GPU_PASSES
 inline void cmd_fn(Fn f, const char* what = __builtin_FUNCTION(), u32 line = __builtin_LINE()) { cur->cmds.push_back({ Cmd::FN, (u32)cur->fns.size() }); cur->fns.push_back(std::move(f)); if (marks_on) { cur->fn_names.resize(cur->fns.size()); cur->fn_names.back() = { what, line }; } }
+VkFormat format_twin(VkFormat f);                                     // the sRGB format with the same texels, or back; VK_FORMAT_UNDEFINED: none
 void image_release(Image* i);                                          // destroyed when the GPU no longer needs it
 void release_later(std::function<void()> f);                           // the same for anything else
 

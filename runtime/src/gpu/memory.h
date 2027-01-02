@@ -46,6 +46,9 @@ struct TexDesc {
 };
 u32 tex_size(const TexDesc& d);                                        // bytes of guest memory it covers
 Image* texture_get(const TexDesc& d);                                  // up to date and in a shader-readable layout; may submit the current batch
+// Texture packs (texture_pack.cpp). texture_known: the hash of a texture in the cache, unless it is small or changes all the time; texture_levels: its largest levels as Vulkan takes them, false if the game is writing there
+bool texture_known(const TexDesc& d, u64& hash); bool texture_levels(const TexDesc& d, u64 hash, u32 levels, std::vector<std::vector<u8>>& out);
+bool texture_dump_on(); void texture_dump(const TexDesc& d, bool colour); bool texture_pack_on(); void texture_pack_tick(); Image* texture_pack(const TexDesc& d); void texture_pack_refuse(const TexDesc& d);
 void textures_trim();                                                  // once per frame
 // Copies guest texels into tightly packed host rows in Vulkan's byte order.
 void texels_from_guest(u8* dst, const u8* src, const TexDesc& d, const Format& f, u32 w, u32 h, u32 depth);
