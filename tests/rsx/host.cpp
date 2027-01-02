@@ -7,6 +7,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 u8* g_mem; unsigned short host_io[512];
 void kz_log(const char* f, ...) { static bool quiet = [] { const char* e = getenv("QUIET"); return e && *e == '1'; }(); if (quiet) return; va_list v; va_start(v, f); vfprintf(stderr, f, v); va_end(v); fputc('\n', stderr); }
 [[noreturn]] void kz_fatal(PPUContext*, const char* f, ...) { va_list v; va_start(v, f); fputs("FATAL: ", stderr); vfprintf(stderr, f, v); va_end(v); fputc('\n', stderr); fflush(nullptr); TerminateProcess(GetCurrentProcess(), 3); for (;;); }
@@ -26,7 +27,7 @@ void rsx_capture_memory(u32, u32) {}
 void mem_commit(u32 a, u32 n) { if (!VirtualAlloc(g_mem + a, n, MEM_COMMIT, PAGE_READWRITE)) kz_fatal(nullptr, "no memory at %08X", a); }
 #include "../../runtime/src/port_settings.h"
 PortSettings port_settings() { return {}; } int gfx_now(int row) { return row == GFX_SATURATION ? 100 : 0; } std::atomic<unsigned> msaa_unsafe{ 0 };
-float picture_shape() { return 16 / 9.f; }
+float picture_shape() { return 16 / 9.f; } std::filesystem::path fs_user_root() { return {}; } // no texture packs here
 // no trophies here: the thread that paints their pop-ups waits for ever
 bool trophy_wait_notice(TrophyNotice&, unsigned) { Sleep(INFINITE); return false; }
 int trophy_count() { return 0; } bool trophy_complete(int) { return false; } std::vector<unsigned char> trophy_icon(int) { return {}; }

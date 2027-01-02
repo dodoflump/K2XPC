@@ -227,8 +227,14 @@ void textures_check(const std::string& file) {
     }
     run(); if (out) fclose(out); kz_log("texture check: %u textures (%llu KB) read back from the card, %u differ from the game's memory, %u left out", n, (unsigned long long)(bytes >> 10), bad, skipped);
 }
+bool texture_known(const TexDesc& d, u64& hash) { auto it = cache.find(d); if (it == cache.end() || !it->second.image || it->second.hot || it->second.bytes <= 1024) return false; hash = it->second.hash; return true; }
+bool texture_levels(const TexDesc& d, u64 hash, u32 levels, std::vector<std::vector<u8>>& out) {
+    auto it = cache.find(d); if (it == cache.end()) return false; const Format& f = *format_of(d.fmt); std::vector<u8> own(it->second.bytes); memcpy(own.data(), guest(d.ea), own.size()); if (hash_bytes(own.data(), own.size()) != hash) return false; // one copy for the hash and the picture: the game may be writing there
+    size_t at = 0; TexDesc as = d; as.order = 0; out.clear(); for (u32 l = 0; l < levels; l++) { const u32 w = std::max(d.w >> l, 1), h = std::max(d.h >> l, 1), n = level_size(d, f, l); std::vector<u8> part(n); memcpy(part.data(), own.data() + at, std::min<size_t>(n, own.size() - at)); at = std::min<size_t>(at + n, own.size()); // the last row of a linear one is short
+        out.emplace_back((size_t)((w + f.block_dim - 1) / f.block_dim) * ((h + f.block_dim - 1) / f.block_dim) * f.block_bytes); texels_from_guest(out.back().data(), part.data(), as, f, w, h, 1); } return true;
+}
 void textures_trim() {
-    if (icon_sheet_changed()) texture_epoch++;
+    if (icon_sheet_changed()) texture_epoch++; texture_pack_tick();
     static constexpr u64 BUDGET = 640ull << 20; static size_t settled = 4096; if (cache_bytes < BUDGET && cache.size() < settled) return;
     for (auto i = cache.begin(); i != cache.end();) if (i->second.used + 800 < cur->id) { retire_image(i->second.image); cache_bytes -= i->second.bytes; i = cache.erase(i); } else ++i;
     settled = std::max<size_t>(4096, cache.size() + 1024);
