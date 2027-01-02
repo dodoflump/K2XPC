@@ -228,6 +228,16 @@ K2XPC does not decrypt or install anything. These third-party tools can, from yo
   Linux: decrypts the update's EBOOT.BIN to EBOOT.elf.
 - **Or [RPCS3](https://rpcs3.net)**: install the updates in RPCS3, then use its *Utilities > Decrypt PS3 Binaries* on the EBOOT.BIN.
 
+### If the campaign hangs at the loading screen
+
+A common cause is an incomplete **Update 1.28's data** folder: an extraction that stopped early, or one done by hand, can
+leave patch files out or leave one file empty. The game then hangs while the first level loads, and its log stops at the
+same place.
+
+A complete folder extracted from the two update packages holds **744 files (about 107 MB), 737 of them `.pspatch`**. If
+yours holds fewer, extract the packages again, completely, with [PyKG](https://github.com/AphelionWasTaken/PyKG) from the
+list above, and keep a copy of the old folder before you replace it.
+
 ## Limits of the port
 
 What K2XPC can't do, or hasn't been tested with. Some of this may change, but nothing here is promised.
